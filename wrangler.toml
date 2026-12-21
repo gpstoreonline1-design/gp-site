@@ -1,0 +1,9 @@
+name = "gpstore"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gpstore-db"
+database_id = "2af352a6-5f0a-4eb5-81b0-b0485d69b520"
+migrations_dir = "database/migrations"

@@ -1,0 +1,195 @@
+import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale} from './logic.js';
+
+const sections=['categories','products','policies','banners','offers','orders','sales','employees'];
+const publicSections=sections.filter(s=>!['orders','sales','employees'].includes(s));
+const enc=new TextEncoder(), hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+const digest=async s=>hex(await crypto.subtle.digest('SHA-256',typeof s==='string'?enc.encode(s):s));
+const secretEqual=async (a,b)=>{const x=await digest(String(a)),y=await digest(String(b));let n=0;for(let i=0;i<x.length;i++)n|=x.charCodeAt(i)^y.charCodeAt(i);return n===0};
+const passwordHash=async (pass,salt)=>hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:100000},await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveBits']),256));
+const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
+const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...headers}});
+const sql=(db,q,...args)=>db.prepare(q).bind(...args);
+const cookie=(token,age)=>'gp_admin='+token+'; Max-Age='+age+'; Path=/api; Secure; HttpOnly; SameSite=Strict';
+const owner=env=>({id:'owner',name:'Store administrator',username:env.ADMIN_USERNAME||'admin',role:'admin',active:true});
+const tokenFrom=req=>req.headers.get('Cookie')?.match(/(?:^|;\s*)gp_admin=([a-f0-9]{64})(?:;|$)/)?.[1]||'';
+const statusTransitions={pending:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['delivered','cancelled'],delivered:[],cancelled:[]};
+const whatsapp='919400649499';
+async function snapshot(db,all=true,orderId=null){
+ const list=all?sections:publicSections;
+ const [rev,rows]=await db.batch([sql(db,'SELECT version FROM revision WHERE id=1'),sql(db,'SELECT section,data FROM records WHERE section IN ('+list.map(()=>'?').join(',')+')'+(orderId?' OR (section=\'orders\' AND id=?)':'')+' ORDER BY rowid',...list,...(orderId?[orderId]:[]))]);
+ if(!rev.results[0])fail('Database setup incomplete',503);
+ const state=Object.fromEntries(sections.map(k=>[k,[]]));
+ for(const r of rows.results)state[r.section].push(JSON.parse(r.data));
+ return {state,version:rev.results[0].version};
+}
+async function commit(db,before,after,version){
+ const ops=[];
+ for(const section of sections){
+  const current=new Map(before[section].map(x=>[x.id,JSON.stringify(x)]));
+  for(const x of after[section]){
+   const value=JSON.stringify(x);
+   if(current.get(x.id)!==value)ops.push(sql(db,'INSERT INTO records(section,id,data) VALUES(?,?,?) ON CONFLICT(section,id) DO UPDATE SET data=excluded.data',section,x.id,value));
+   current.delete(x.id);
+  }
+  for(const id of current.keys())ops.push(sql(db,'DELETE FROM records WHERE section=? AND id=?',section,id));
+ }
+ if(!ops.length)return;
+ if(ops.length>90)fail('Too many changes at once; split this update');
+ // CHECK constraint aborts the whole atomic D1 batch if another request committed first.
+ const guard=sql(db,'INSERT INTO write_guard(ok) VALUES(CASE WHEN (SELECT version FROM revision WHERE id=1)=? THEN 1 ELSE 0 END)',version);
+ try{await db.batch([guard,...ops,sql(db,'UPDATE revision SET version=version+1 WHERE id=1'),sql(db,'DELETE FROM write_guard')])}
+ catch(e){if(/CHECK constraint|write_guard/i.test(String(e)))fail('Store changed while saving. Refresh and retry.',409);throw e}
+}
+async function rateLimit(db,req,scope,max,seconds){
+ // Cloudflare supplies CF-Connecting-IP in production.
+ const ip=req.headers.get('CF-Connecting-IP')||'local';
+ const now=Math.floor(Date.now()/1000),key=scope+':'+await digest(ip);
+ const r=await sql(db,'INSERT INTO limits(key,count,expires) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN expires<=? THEN 1 ELSE count+1 END,expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING count',key,now+seconds,now,now).first();
+ if(r.count===1)await sql(db,'DELETE FROM limits WHERE expires<=?',now).run();
+ if(r.count>max)fail('Too many requests. Please try again later.',429);
+}
+async function sessionUser(db,req,env){
+ const token=tokenFrom(req);if(!token)return null;
+ const s=await sql(db,'SELECT employee FROM sessions WHERE token=? AND expires>?',await digest(token),Date.now()).first();
+ if(!s)return null;
+ if(s.employee==='owner')return env.ADMIN_PASSWORD&&env.ADMIN_PASSWORD.length>=14?owner(env):null;
+ const row=await sql(db,"SELECT data FROM records WHERE section='employees' AND id=?",s.employee).first();
+ const u=row&&JSON.parse(row.data);return u?.active?u:null;
+}
+async function readBody(req){
+ if(!req.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))fail('JSON request required',415);
+ if(Number(req.headers.get('Content-Length'))>1000000)fail('Request too large',413);
+ const reader=req.body?.getReader();if(!reader)fail('Request body required');let size=0,parts=[];
+ while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>1000000){await reader.cancel();fail('Request too large',413)}parts.push(value)}
+ const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length}
+ let body;try{body=JSON.parse(new TextDecoder().decode(bytes))}catch{fail('Invalid JSON')}
+ if(!body||typeof body!=='object'||Array.isArray(body))fail('Invalid request');
+ return body;
+}
+const fmt=n=>'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});
+function whatsappLink(o){
+ const c=o.customer;
+ const message=['GPSTORE order enquiry', 'Reference: '+o.reference, '', ...o.lines.map((l,i)=>(i+1)+'. '+l.name+(l.option?' ('+l.option+')':'')+' × '+l.qty+' — '+fmt(l.subtotal)),'','Subtotal: '+fmt(o.total),'Shipping / final total: to be confirmed by GPSTORE.','','Name: '+c.name,'Phone: '+c.phone,'Address: '+c.address+', '+c.city+', '+c.state+' - '+c.pin,...(c.note?['Note: '+c.note]:[])].join('\n');
+ return 'https://wa.me/'+whatsapp+'?text='+encodeURIComponent(message);
+}
+function validateProductImages(b){if(!Array.isArray(b.images)||b.images.length>12||!Array.isArray(b.variants)||b.variants.length>250||!Array.isArray(b.policyIds))fail('Invalid product data');}
+export async function handle(req,env){
+ try{
+  const db=env.DB;if(!db)fail('Database binding DB is not configured',503);
+  const url=new URL(req.url),path=url.pathname,method=req.method;
+  if(!['GET','POST','PUT','PATCH','DELETE'].includes(method))fail('Method not allowed',405);
+  if(method!=='GET'&&(req.headers.get('Origin')!==url.origin||req.headers.get('Sec-Fetch-Site')==='cross-site'))fail('Cross-origin request rejected',403);
+  const media=path.match(/^\/api\/media\/([a-f0-9]{64})$/);
+  if(media&&method==='GET'){
+   const row=await sql(db,'SELECT type,bytes FROM media WHERE id=?',media[1]).first();
+   if(!row)fail('Image not found',404);
+   return new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':row.type,'Cache-Control':'public, max-age=31536000, immutable','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"}});
+  }
+  if(path==='/api/store'&&method==='GET'){return json(publicStore((await snapshot(db,false)).state))}
+  if(path==='/api/login'&&method==='POST'){
+   await rateLimit(db,req,'login',10,900);
+   if(!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<14)fail('Admin setup required',503);
+   const b=await readBody(req), username=String(b.username||'').trim().toLowerCase(),password=String(b.password||'');
+   if(password.length>256)fail('Incorrect username or password',401);
+   let u=null;
+   if(username===owner(env).username.toLowerCase()){
+    if(await secretEqual(password,env.ADMIN_PASSWORD))u=owner(env);
+   }else{
+    const rows=await sql(db,"SELECT data FROM records WHERE section='employees'").all();
+    const e=rows.results.map(r=>JSON.parse(r.data)).find(x=>x.active&&x.username.toLowerCase()===username);
+    if(e&&await secretEqual(await passwordHash(password,e.salt),e.passwordHash))u=e;
+   }
+   if(!u)fail('Incorrect username or password',401);
+   const token=hex(crypto.getRandomValues(new Uint8Array(32)));
+   await db.batch([sql(db,'DELETE FROM sessions WHERE expires<=?',Date.now()),sql(db,'DELETE FROM limits WHERE expires<=?',Math.floor(Date.now()/1000)),sql(db,'INSERT INTO sessions VALUES(?,?,?)',await digest(token),u.id,Date.now()+86400000)]);
+   return json({user:safeUser(u)},200,{'Set-Cookie':cookie(token,86400)});
+  }
+  if(path==='/api/logout'&&method==='POST'){
+   const token=tokenFrom(req);if(token)await sql(db,'DELETE FROM sessions WHERE token=?',await digest(token)).run();
+   return json({ok:true},200,{'Set-Cookie':cookie('',0)});
+  }
+  if(path==='/api/orders'&&method==='POST'){
+   await rateLimit(db,req,'enquiry',20,600);
+   const b=await readBody(req);
+   if(!/^[a-f0-9-]{36}$/i.test(b.requestId||''))fail('Invalid request reference');
+   const customer={name:needed(b.name,120),phone:String(b.phone||'').replace(/[\s()-]/g,''),address:needed(b.address,500),city:needed(b.city,100),state:needed(b.state,100),pin:needed(b.pin,6),note:textValue(b.note,300)};
+   if(!/^(?:\+91)?[6-9]\d{9}$/.test(customer.phone)||!/^\d{6}$/.test(String(b.pin||'')))fail('Enter a valid Indian mobile number and six-digit PIN');
+   if(!Array.isArray(b.lines)||b.lines.length>25||b.lines.some(l=>!l||typeof l.productId!=='string'||typeof l.variantId!=='string'))fail('Select valid products (up to 25 items per enquiry)');
+   const fingerprint=await digest(JSON.stringify({customer,lines:b.lines,expectedTotal:b.expectedTotal}));
+   for(let attempt=0;attempt<3;attempt++){
+    // Check idempotency without disclosing other customer details.
+    const {state,version}=await snapshot(db,false,b.requestId),existing=find(state,'orders',b.requestId);
+    if(existing){if(existing.fingerprint!==fingerprint)fail('Reference already used',409);return json({reference:existing.reference,total:existing.total,whatsappUrl:whatsappLink(existing)})}
+    const after=structuredClone(state),sale=stockSale(after,b.lines,false,false);
+    if(amount(b.expectedTotal)!==sale.total)fail('Price changed. Refresh checkout before placing your enquiry.',409);
+    const o={id:b.requestId,reference:'GP-'+newId().replaceAll('-','').slice(0,12).toUpperCase(),createdAt:new Date().toISOString(),status:'pending',customer,...sale,fingerprint};
+    if(whatsappLink(o).length>7500)fail('Enquiry is too long for WhatsApp. Split it into smaller requests.');after.orders.push(o);
+    try{await commit(db,state,after,version);return json({reference:o.reference,total:o.total,whatsappUrl:whatsappLink(o)},201)}catch(e){if(e.status!==409||attempt===2)throw e}
+   }
+  }
+  const u=await sessionUser(db,req,env);
+  if(!u)fail('Admin sign-in required',401);
+  const roles=allowed=>{if(!allowed.includes(u.role))fail('Role not permitted',403)};
+  if(path==='/api/me'&&method==='GET')return json({user:safeUser(u)});
+  if(path==='/api/admin/upload'&&method==='POST'){
+   roles(['admin','management']);
+   const b=await readBody(req);const m=String(b.data||'').match(/^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+   if(!m)fail('Choose a PNG, JPEG or WebP image');let bytes;try{bytes=Uint8Array.from(atob(m[3]),c=>c.charCodeAt(0))}catch{fail('Invalid image')}
+   if(!bytes.length||bytes.length>500000)fail('Compressed image must be under 500 KB');
+   const sig=String.fromCharCode(...bytes.slice(0,12));
+   if(m[2]==='png'&&!(sig.startsWith('\x89PNG\r\n\x1a\n'))||m[2]==='jpeg'&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)||m[2]==='webp'&&!(sig.startsWith('RIFF')&&sig.slice(8,12)==='WEBP'))fail('Image type does not match file content');
+   const id=await digest(bytes);
+   await sql(db,'INSERT OR IGNORE INTO media(id,type,bytes) VALUES(?,?,?)',id,m[1],bytes.buffer).run();
+   return json({url:'/api/media/'+id});
+  }
+  const {state,version}=await snapshot(db,true);
+  if(path==='/api/admin/data'&&method==='GET'){
+   return json({user:safeUser(u),products:state.products,categories:state.categories,policies:state.policies,banners:state.banners,offers:state.offers,orders:u.role==='sales'?[]:state.orders.map(({fingerprint,...o})=>o),sales:state.sales.filter(s=>u.role!=='sales'||s.staffId===u.id),employees:u.role==='admin'?[safeUser(owner(env)),...state.employees.map(safeUser)]:[]});
+  }
+  const after=structuredClone(state),b=method==='DELETE'?{}:await readBody(req);
+  let result={ok:true},invalidate=null;
+  if(path==='/api/admin/sales'&&method==='POST'){
+   result={id:newId(),createdAt:new Date().toISOString(),staffId:u.id,staffName:u.name,...stockSale(after,b.lines,true)};after.sales.push(result);
+  }else if(path==='/api/admin/employees'&&method==='POST'){
+   roles(['admin']);const username=needed(b.username,80),name=needed(b.name),password=String(b.password||'');
+   if(!/^[a-zA-Z0-9_.-]{3,80}$/.test(username)||!['management','sales'].includes(b.role)||password.length<12||password.length>256)fail('Use a valid username, staff role and 12–256 character password');
+   if([owner(env),...after.employees].some(e=>e.username.toLowerCase()===username.toLowerCase()))fail('Username already in use');
+   const id=newId(),salt=newId();after.employees.push({id,username,name,role:b.role,active:true,salt,passwordHash:await passwordHash(password,salt)});
+  }else{
+   let m=path.match(/^\/api\/admin\/employees\/([\w-]+)$/);
+   if(m&&method==='PATCH'){
+    roles(['admin']);const x=find(after,'employees',m[1]);if(!x)fail('Staff account not found',404);
+    if(typeof b.active==='boolean')x.active=b.active;
+    if(b.password){const password=String(b.password);if(password.length<12||password.length>256)fail('Use a 12–256 character password');x.salt=newId();x.passwordHash=await passwordHash(password,x.salt)}
+    invalidate=x.id;
+   }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='DELETE'){
+    roles(['admin']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');after.orders=after.orders.filter(x=>x.id!==o.id);
+   }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='PATCH'){
+    roles(['admin','management']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
+    if(!statusTransitions[o.status]?.includes(b.status))fail('Invalid status change');
+    if(b.status==='confirmed'){const sale=stockSale(after,o.lines,true);o.lines.forEach((l,i)=>l.tracked=sale.lines[i].tracked)}
+    if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status))for(const l of o.lines){if(!l.tracked)continue;const p=find(after,'products',l.productId),v=l.variantId?p?.variants.find(v=>v.id===l.variantId):p;if(v)v.stock+=l.qty}
+    o.status=b.status;o.updatedAt=new Date().toISOString();
+   }else if((m=path.match(/^\/api\/admin\/(products|categories|policies|banners|offers)(?:\/([\w-]+))?$/))){
+    roles(['admin','management']);const [,c,id]=m,current=id?find(after,c,id):null;if(id&&!current)fail('Item not found',404);
+    if((method==='POST'&&!id)||(method==='PUT'&&id)){
+     if(c==='products')validateProductImages(b);
+     const item=validate(after,c,b,id);
+     if(c==='products'&&current){const open=after.orders.filter(o=>['pending','confirmed','shipped'].includes(o.status)).flatMap(o=>o.lines).filter(l=>l.productId===id);if(open.some(l=>l.variantId?!item.variants.some(v=>v.id===l.variantId):item.type!=='simple'))fail('Resolve open enquiries before removing their product options');}
+     if(id)after[c][after[c].findIndex(x=>x.id===id)]=item;else after[c].push(item);
+     if(c==='products')after.offers=after.offers.filter(o=>o.productId!==item.id||!o.variantId||item.variants.some(v=>v.id===o.variantId));
+     result=item;
+    }else if(method==='DELETE'&&id){
+     if(c==='categories'&&after.products.some(p=>p.category===id))fail('Move products before deleting category');
+     if(c==='products'&&after.orders.some(o=>['pending','confirmed','shipped'].includes(o.status)&&o.lines.some(l=>l.productId===id)))fail('Resolve open enquiries first or hide product');
+     after[c]=after[c].filter(x=>x.id!==id);
+     if(c==='products')after.offers=after.offers.filter(o=>o.productId!==id);
+     if(c==='policies')for(const p of after.products)p.policyIds=p.policyIds.filter(v=>v!==id);
+    }else fail('Method not allowed',405);
+   }else fail('Unknown action',404);
+  }
+  await commit(db,state,after,version);
+  if(invalidate)await sql(db,'DELETE FROM sessions WHERE employee=?',invalidate).run();
+  return json(result);
+ }catch(e){if(e.status)return json({error:e.message},e.status);if(/^(Required|Invalid|Select|Choose|Barcode|MRP|Variant|Duplicate|Add at least|Offer price|Quantity|Product unavailable|Not enough|Exact option|Max 99|Enter|Use a GPSTORE|Unknown section)/.test(e.message||''))return json({error:e.message},400);console.error('GPSTORE API error',e.name);return json({error:'Store service unavailable. Please try again.'},500)}
+}
