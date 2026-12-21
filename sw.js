@@ -1,7 +1,7 @@
 // Cache only immutable, content-fingerprinted public assets. Never cache APIs,
 // HTML, admin data, shipping labels or customer information.
 const cacheName='gpstore-static-'+(self.GP_SW_VERSION||'dev');
-const pages=new Set(['/','/index','/index.html','/catalog','/catalog.html','/category','/category.html','/product','/product.html','/cart','/cart.html','/order','/order.html','/offers','/offers.html']);
+const pages=new Set(['/','/index','/index.html','/catalog','/catalog.html','/category','/category.html','/product','/product.html','/cart','/cart.html','/order','/order.html','/offers','/offers.html','/review','/review.html']);
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  for(const key of await caches.keys())if(key.startsWith('gpstore-static-')&&key!==cacheName)await caches.delete(key);

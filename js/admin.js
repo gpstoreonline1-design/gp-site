@@ -1,5 +1,5 @@
 'use strict';
-let data={},user=null,view='products',edit=null,imageList=[],variants=[],timer,productSearch='',productCat='',productLimit=20,orderSearch='',orderFilter='',orderFrom='',orderTo='',offerSearch='',offerFilter='',productStock='',trendingSearch='',trendingFilter='',trendingLimit=30,orderFocus='',slipEditing=false;
+let data={},user=null,view='products',edit=null,imageList=[],variants=[],timer,productSearch='',productCat='',productLimit=20,orderSearch='',orderFilter='',orderFrom='',orderTo='',offerSearch='',offerFilter='',productStock='',trendingSearch='',trendingFilter='',trendingLimit=30,orderFocus='',slipEditing=false,reviewSearch='',reviewRating='';
 const head=(title,action='')=>'<div class="headrow"><h1>'+esc(title)+'</h1>'+action+'</div>';
 const button=(text,act,cls='')=>'<button type="button" class="'+cls+'" data-act="'+act+'">'+esc(text)+'</button>';
 const field=(label,name,value='',type='text',extra='')=>'<label>'+esc(label)+'<input type="'+type+'" name="'+name+'" value="'+esc(value)+'" '+extra+'></label>';
@@ -17,7 +17,7 @@ const entity=(c,id)=>list(c).find(x=>x.id===id);
 const img=(url,cls='thumb')=>'<img class="'+cls+'" src="'+esc(imageUrl(url))+'" alt="">';
 function status(message){$('status').hidden=false;$('status').textContent=message;clearTimeout(timer);timer=setTimeout(()=>$('status').hidden=true,4500)}
 async function refresh(){data=await api('/api/admin/data');user=data.user;$('currentUser').textContent=user.name+' · '+user.role}
-const tabs=[['products','Products'],['add','Add product'],['trending','Trending Products'],['categories','Categories'],['policies','Product policies'],['offers','Offers'],['banners','Banners'],['orders','Enquiries']];
+const tabs=[['products','Products'],['add','Add product'],['trending','Trending Products'],['categories','Categories'],['policies','Product policies'],['offers','Offers'],['banners','Banners'],['orders','Enquiries'],['reviews','Reviews']];
 function allowedTabs(){return tabs}
 function nav(){ $('nav').innerHTML=allowedTabs().map(([k,t])=>'<button type="button" data-view="'+k+'" class="'+(view===k?'active':'')+'">'+t+'</button>').join('') }
 function clearOrderLocation(){const url=new URL(location.href);if(url.searchParams.has('order')){url.searchParams.delete('order');history.replaceState(null,'',url.href)}}
@@ -89,11 +89,41 @@ function focusOrder(value,editing=false){
 }
 function slipRateMarkup(original,final){return Number(final)!==Number(original)?'<del class="slip-old-rate">'+money(original)+'</del> <strong class="slip-new-rate">'+money(final)+'</strong>':'<strong>'+money(original)+'</strong>'}
 function shippingAddress(c){return [c.address,c.city,c.state,c.pin].filter(Boolean).join(', ')}
+function privateReviewLink(o){
+ if(o.status!=='delivered'||!o.reviewToken)return '';
+ const url=new URL('/review.html',location.origin);
+ url.hash=new URLSearchParams({order:o.id,token:o.reviewToken}).toString();
+ return url.href;
+}
+function reviewActions(o){
+ if(o.status!=='delivered')return '';
+ const link=privateReviewLink(o),count=(o.reviews||[]).length,total=o.lines.length;
+ const phone=String(o.customer?.phone||'').replace(/\D/g,'');
+ const recipient=phone.length===10?'91'+phone:phone;
+ if(!link)return '<div class="review-actions">'+button('Create review link','create-review-link:'+o.id,'primary')+'</div>';
+ const msg='Thank you for shopping with GPSTORE. Your order '+o.reference+' has been delivered. Please rate and review your items using your private review link:\n'+link;
+ return '<div class="review-actions"><span class="review-order-count">'+count+' / '+total+' items reviewed</span>'+(/^91[6-9]\d{9}$/.test(recipient)&&count<total?'<a class="review-send" target="_blank" rel="noopener noreferrer" href="'+esc('https://wa.me/'+recipient+'?text='+encodeURIComponent(msg))+'">Send review link</a>':'')+button('Copy review link','copy-review-link:'+o.id)+'</div>';
+}
+async function copyReviewLink(o){
+ const link=privateReviewLink(o);if(!link)throw Error('Create the review link first');
+ if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(link);status('Review link copied');return}catch{}}
+ const dialog=document.createElement('dialog');dialog.className='admin-link-dialog';dialog.innerHTML='<h2>Private review link</h2><p>Copy the link and send it to the customer.</p><input aria-label="Review link" readonly><button type="button">Close</button>';
+ document.body.append(dialog);const input=dialog.querySelector('input');input.value=link;dialog.querySelector('button').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();input.select();
+}
+function ratingStars(rating){return '<span class="admin-rating" role="img" aria-label="'+esc(rating)+' out of 5 stars">'+Array.from({length:5},(_,i)=>'<span class="'+(i<rating?'filled':'')+'">'+svg('star')+'</span>').join('')+'</span>'}
+function reviewList(){
+ const rows=data.orders.flatMap(o=>(o.reviews||[]).map(r=>({o,r,line:o.lines[r.lineIndex]})).filter(x=>x.line)).sort((a,b)=>b.r.createdAt.localeCompare(a.r.createdAt));
+ const average=rows.length?(rows.reduce((a,x)=>a+x.r.rating,0)/rows.length).toFixed(1):'—';
+ $('view').innerHTML=head('Reviews',button('Refresh','refresh'))+'<div class="review-summary"><div><small>Customer reviews</small><strong>'+rows.length+'</strong></div><div><small>Average rating</small><strong>'+esc(average)+(rows.length?' / 5':'')+'</strong></div></div><div class="controls"><input id="reviewSearch" type="search" placeholder="Search item, customer, phone or order"><select id="reviewRating" aria-label="Rating"><option value="">All ratings</option>'+[5,4,3,2,1].map(n=>'<option value="'+n+'">'+n+' '+(n===1?'star':'stars')+'</option>').join('')+'</select></div><div id="reviewRows"></div>';
+ const draw=()=>{const q=reviewSearch.trim().toLowerCase(),visible=rows.filter(({o,r,line})=>(!reviewRating||Number(reviewRating)===r.rating)&&[line.name,line.option,line.productId,line.variantId,o.reference,o.customer.name,o.customer.phone,o.customer.city,r.description].join(' ').toLowerCase().includes(q));$('reviewRows').innerHTML=visible.map(({o,r,line})=>'<article class="admin-review-card"><div class="review-card-head"><div><strong>'+esc(line.name)+'</strong><p>'+esc([line.option,'Qty '+line.qty,'Unit '+money(line.price)].filter(Boolean).join(' · '))+'</p></div><div class="rating-block">'+ratingStars(r.rating)+'<span>'+r.rating+'/5</span></div></div><p class="admin-review-text">'+esc(r.description)+'</p><div class="review-customer"><div><small>Customer</small><strong>'+esc(o.customer.name)+'</strong><span>'+esc(o.customer.phone)+'</span><span>'+esc(shippingAddress(o.customer))+'</span></div><div><small>Order &amp; review</small><strong>'+esc(o.reference)+'</strong><span>'+esc(new Date(r.createdAt).toLocaleString('en-IN'))+'</span>'+button('View order','open-order:'+o.id)+'</div></div></article>').join('')||'<p class="mini">No matching reviews yet.</p>'};
+ $('reviewSearch').value=reviewSearch;$('reviewRating').value=reviewRating;
+ $('reviewSearch').oninput=e=>{reviewSearch=e.target.value;draw()};$('reviewRating').onchange=e=>{reviewRating=e.target.value;draw()};draw();
+}
 function orderCard(o,detail=false){
  const c=GPLabels.recipient(o),original=o.customer,statusText=o.status==='pending'?'New enquiry':o.status;
  const reference=detail?'<strong>'+esc(o.reference)+'</strong>':button(o.reference,'open-order:'+o.id,'order-reference');
  const phone=c.phone.startsWith('+')?c.phone.slice(1):'91'+c.phone;const final=GPLabels.slipAmount(o);
- return '<article class="order-card"><div class="headrow">'+reference+'<span class="status-tag">'+esc(statusText)+'</span></div><p>'+esc(new Date(o.createdAt).toLocaleString())+' · Order amount '+slipRateMarkup(o.total,final)+'</p><div class="enquiry-address"><strong>'+esc(c.name)+'</strong><br>'+esc(c.phone)+'<br>'+esc(shippingAddress(c))+(original.note?'<p>Note: '+esc(original.note)+'</p>':'')+(o.shipping?'<p class="mini">Shipping details edited · '+esc(new Date(o.shippingUpdatedAt).toLocaleString())+'</p>':'')+'</div>'+(detail&&o.shipping?'<details class="original-enquiry"><summary>Original customer details</summary><p>'+esc(original.name)+' · '+esc(original.phone)+'<br>'+esc(shippingAddress(original))+'</p></details>':'')+o.lines.map(l=>row({name:l.name,detail:[l.option,'Qty '+l.qty,'Unit '+money(l.price),'Subtotal '+money(l.subtotal)].filter(Boolean).join(' · ')},'')).join('')+'<div class="button-row slip-actions">'+button('Download slip','download-slip:'+o.id,'primary')+button('Edit slip','edit-slip:'+o.id)+'</div><div class="button-row order-status-actions"><a class="contact-whatsapp" target="_blank" rel="noopener noreferrer" href="https://wa.me/'+esc(phone)+'">Message customer</a>'+({pending:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['delivered','cancelled'],delivered:[],cancelled:[]}[o.status]||[]).map(v=>button(v==='confirmed'?'Confirm order':v[0].toUpperCase()+v.slice(1),'order-status:'+o.id+':'+v,v==='cancelled'?'danger':'primary')).join('')+(['cancelled','delivered'].includes(o.status)?button('Delete enquiry','delete-enquiry:'+o.id,'danger'):'')+'</div></article>';
+ return '<article class="order-card"><div class="headrow">'+reference+'<span class="status-tag">'+esc(statusText)+'</span></div><p>'+esc(new Date(o.createdAt).toLocaleString())+' · Order amount '+slipRateMarkup(o.total,final)+'</p><div class="enquiry-address"><strong>'+esc(c.name)+'</strong><br>'+esc(c.phone)+'<br>'+esc(shippingAddress(c))+(original.note?'<p>Note: '+esc(original.note)+'</p>':'')+(o.shipping?'<p class="mini">Shipping details edited · '+esc(new Date(o.shippingUpdatedAt).toLocaleString())+'</p>':'')+'</div>'+(detail&&o.shipping?'<details class="original-enquiry"><summary>Original customer details</summary><p>'+esc(original.name)+' · '+esc(original.phone)+'<br>'+esc(shippingAddress(original))+'</p></details>':'')+o.lines.map(l=>row({name:l.name,detail:[l.option,'Qty '+l.qty,'Unit '+money(l.price),'Subtotal '+money(l.subtotal)].filter(Boolean).join(' · ')},'')).join('')+'<div class="button-row slip-actions">'+button('Download slip','download-slip:'+o.id,'primary')+button('Edit slip','edit-slip:'+o.id)+'</div><div class="button-row order-status-actions"><a class="contact-whatsapp" target="_blank" rel="noopener noreferrer" href="https://wa.me/'+esc(phone)+'">Message customer</a>'+({pending:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['delivered','cancelled'],delivered:[],cancelled:[]}[o.status]||[]).map(v=>button(v==='confirmed'?'Confirm order':v[0].toUpperCase()+v.slice(1),'order-status:'+o.id+':'+v,v==='cancelled'?'danger':'primary')).join('')+(['cancelled','delivered'].includes(o.status)?button('Delete enquiry','delete-enquiry:'+o.id,'danger'):'')+'</div>'+reviewActions(o)+'</article>';
 }
 function orderDetails(o){
  $('view').innerHTML=head('Order details',button('Back to enquiries','back-enquiries'))+orderCard(o,true)+(slipEditing?'<form id="slipForm" class="section"><h2>Edit shipping slip</h2><p class="mini">Edit the recipient and final amount printed on the label. The original item prices, enquiry total and tracking reference stay unchanged.</p><div class="grid">'+field('Recipient name','name',GPLabels.recipient(o).name,'text','required maxlength="120"')+field('Phone','phone',GPLabels.recipient(o).phone,'tel','required maxlength="20"')+'<label class="full">Delivery address<textarea name="address" required maxlength="500" rows="3">'+esc(GPLabels.recipient(o).address)+'</textarea></label>'+field('Town / city','city',GPLabels.recipient(o).city,'text','required maxlength="100"')+field('State','state',GPLabels.recipient(o).state,'text','required maxlength="100"')+field('PIN code','pin',GPLabels.recipient(o).pin,'text','required inputmode="numeric" pattern="[0-9]{6}" maxlength="6"')+field('Final slip amount (₹)','slipAmount',GPLabels.slipAmount(o),'number','required min="0" max="100000000" step="0.01"')+'<div class="slip-rate-preview" aria-live="polite" id="slipRatePreview">'+slipRateMarkup(o.total,GPLabels.slipAmount(o))+'</div></div><div class="actions"><button class="primary" type="submit" value="save">Save changes</button><button type="submit" value="download">Save &amp; Download</button>'+button('Cancel','cancel-slip')+'</div></form>':'');
@@ -111,7 +141,7 @@ function orders(){
  const draw=()=>{$('orderRows').innerHTML=sorted.filter(o=>{const c=GPLabels.recipient(o),original=o.customer;return(!orderFilter||o.status===orderFilter)&&(!orderFrom||o.createdAt.slice(0,10)>=orderFrom)&&(!orderTo||o.createdAt.slice(0,10)<=orderTo)&&[o.reference,c.name,c.phone,shippingAddress(c),original.name,original.phone,shippingAddress(original),...o.lines.map(l=>l.name)].join(' ').toLowerCase().includes(orderSearch.trim().toLowerCase())}).map(o=>orderCard(o)).join('')||'<p>No matching enquiries.</p>'};
  $('orderFilter').onchange=e=>{orderFilter=e.target.value;draw()};$('orderFrom').onchange=e=>{orderFrom=e.target.value;draw()};$('orderTo').onchange=e=>{orderTo=e.target.value;draw()};$('orderSearch').oninput=e=>{orderSearch=e.target.value;draw()};draw();
 }
-function render(){if(view==='products')productList();else if(view==='add')productForm();else if(view==='trending')trendingList();else if(['categories','policies','offers','banners'].includes(view))collectionForm(view);else if(view==='orders')orders()}
+function render(){if(view==='products')productList();else if(view==='add')productForm();else if(view==='trending')trendingList();else if(['categories','policies','offers','banners'].includes(view))collectionForm(view);else if(view==='orders')orders();else if(view==='reviews')reviewList()}
 $('view').onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const [act,a,c]=b.dataset.act.split(':');try{
 if(act==='refresh'){await refresh();render()}
 if(act==='new-product')switchView('add')
@@ -119,6 +149,8 @@ if(act==='edit-product')switchView('add',a)
 if(act==='back-products')switchView('products')
 if(act==='open-order')focusOrder(a)
 if(act==='back-enquiries')switchView('orders')
+if(act==='create-review-link'){b.disabled=true;try{await api('/api/admin/orders/'+encodeURIComponent(a)+'/review-link','POST');await refresh();render();status('Review link ready. Send it to the customer.')}finally{b.disabled=false}}
+if(act==='copy-review-link'){const o=entity('orders',a);if(!o)throw Error('Enquiry not found');await copyReviewLink(o)}
 if(act==='edit-slip'){focusOrder(a,true);$('slipForm')?.scrollIntoView({block:'start',behavior:'smooth'})}
 if(act==='cancel-slip'){slipEditing=false;render()}
 if(act==='download-slip'){const o=entity('orders',a);if(!o)throw Error('Enquiry not found');b.disabled=true;try{await GPLabels.downloadSlip(o);status('Shipping slip downloaded')}finally{b.disabled=false}}
@@ -133,7 +165,7 @@ if(act==='edit-collection'){edit=a;render()}
 if(act==='category-photo'){edit=a;render();const file=$('collectionForm')?.querySelector('[data-upload="image"]');if(file){file.scrollIntoView({block:'center'});file.focus()}}
 if(act==='reset-collection'){edit=null;render()}
 if(act==='delete'&&confirm(a==='categories'?'Delete this category? Products must be moved first.':'Delete this item?')){await api('/api/admin/'+a+'/'+c,'DELETE');await refresh();edit=null;render();status('Deleted')}
-if(act==='delete-enquiry'&&confirm('Permanently delete this resolved enquiry?')){await api('/api/admin/orders/'+a,'DELETE');await refresh();render();status('Enquiry deleted')}
-if(act==='order-status'&&confirm('Change order status to '+c+'?')){await api('/api/admin/orders/'+a,'PATCH',{status:c});await refresh();render();status('Order updated')}
+if(act==='delete-enquiry'&&confirm((entity('orders',a)?.reviews||[]).length?'Permanently delete this resolved enquiry and its customer reviews?':'Permanently delete this resolved enquiry?')){await api('/api/admin/orders/'+a,'DELETE');await refresh();render();status('Enquiry deleted')}
+if(act==='order-status'&&confirm('Change order status to '+c+'?')){await api('/api/admin/orders/'+a,'PATCH',{status:c});await refresh();render();status(c==='delivered'?'Order delivered. Send the private review link to the customer.':'Order updated')}
 }catch(e){status(e.message)}};
 api('/api/me').then(open).catch(()=>{});

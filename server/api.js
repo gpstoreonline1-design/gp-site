@@ -110,6 +110,47 @@ function shippingDetails(b){
  return recipient;
 }
 function validateProductImages(b){if(!Array.isArray(b.images)||b.images.length>12||!Array.isArray(b.variants)||b.variants.length>250||!Array.isArray(b.policyIds))fail('Invalid product data');}
+// Review links are private bearer credentials. Only a delivered order may be reviewed;
+// look up by the primary key rather than scanning customers or exposing their data.
+const createReviewToken=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+async function reviewOrder(db,body,withVersion=false){
+ const id=body.orderId,token=body.token;
+ if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(id)||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))fail('Review link is invalid or unavailable',404);
+ let row,version;
+ if(withVersion){
+  const [r,o]=await db.batch([sql(db,'SELECT version FROM revision WHERE id=1'),sql(db,"SELECT data FROM records WHERE section='orders' AND id=?",id)]);
+  row=o.results[0];version=r.results[0]?.version;
+ }else row=await sql(db,"SELECT data FROM records WHERE section='orders' AND id=?",id).first();
+ const order=row&&JSON.parse(row.data);
+ if(!order||order.status!=='delivered'||!order.reviewToken||!await secretEqual(token,order.reviewToken))fail('Review link is invalid or unavailable',404);
+ if(withVersion&&version===undefined)fail('Database setup incomplete',503);
+ return{order,version};
+}
+function reviewView(order){
+ const reviews=Array.isArray(order.reviews)?order.reviews:[];
+ return {reference:order.reference,items:order.lines.map((line,index)=>{
+  const r=reviews.find(r=>r.lineIndex===index);
+  return {lineIndex:index,name:line.name,option:line.option||'',qty:line.qty,review:r?{rating:r.rating,description:r.description,createdAt:r.createdAt}:null};
+ })};
+}
+async function submitReview(db,body){
+ const {lineIndex,rating,description}=body;
+ if(!Number.isInteger(lineIndex)||lineIndex<0||!Number.isInteger(rating)||rating<1||rating>5)fail('Select a valid item and rating from 1 to 5 stars');
+ if(typeof description!=='string'||!description.trim()||description.trim().length>1000)fail('Write a review of 1–1000 characters');
+ const clean=description.trim();
+ for(let attempt=0;attempt<3;attempt++){
+  const {order,version}=await reviewOrder(db,body,true);
+  if(!order.lines[lineIndex])fail('Item is not part of this order',400);
+  const reviews=Array.isArray(order.reviews)?order.reviews:[];
+  const existing=reviews.find(r=>r.lineIndex===lineIndex);
+  if(existing){if(existing.rating===rating&&existing.description===clean)return{status:200,data:reviewView(order)};fail('A review has already been submitted for this item',409)}
+  const updated={...order,reviews:[...reviews,{lineIndex,rating,description:clean,createdAt:new Date().toISOString()}]};
+  // Reuse the existing revision guard so simultaneous submissions and admin edits cannot overwrite each other.
+  const before=Object.fromEntries(sections.map(k=>[k,k==='orders'?[order]:[]]));
+  const after={...before,orders:[updated]};
+  try{await commit(db,before,after,version);return{status:201,data:reviewView(updated)}}catch(e){if(e.status!==409||attempt===2)throw e}
+ }
+}
 export async function handle(req,env){
  try{
   const db=env.DB;if(!db)fail('Database binding DB is not configured',503);
@@ -159,6 +200,16 @@ export async function handle(req,env){
     try{await commit(db,state,after,version);return json({reference:o.reference,total:o.total,whatsappUrl:whatsappLink(o)},201)}catch(e){if(e.status!==409||attempt===2)throw e}
    }
   }
+  if(path==='/api/reviews/open'&&method==='POST'){
+   await rateLimit(db,req,'review-open',80,600);
+   const {order}=await reviewOrder(db,await readBody(req));
+   return json(reviewView(order));
+  }
+  if(path==='/api/reviews/submit'&&method==='POST'){
+   await rateLimit(db,req,'review-submit',60,600);
+   const result=await submitReview(db,await readBody(req));
+   return json(result.data,result.status);
+  }
   const u=await sessionUser(db,req,env);
   if(!u)fail('Admin sign-in required',401);
   if(path==='/api/me'&&method==='GET')return json({user:safeUser(u)});
@@ -181,7 +232,12 @@ export async function handle(req,env){
   const after=structuredClone(state),b=method==='DELETE'?{}:await readBody(req);
   let result={ok:true};
   {let m;
-   if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/slip$/))&&method==='PATCH'){
+   if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/review-link$/))&&method==='POST'){
+    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
+    if(o.status!=='delivered')fail('Mark the order delivered before requesting a review',409);
+    if(!o.reviewToken)o.reviewToken=createReviewToken();
+    result={id:o.id,reviewToken:o.reviewToken};
+   }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/slip$/))&&method==='PATCH'){
     const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
     o.shipping=shippingDetails(b);
     if(b.slipAmount!==undefined){
@@ -198,6 +254,7 @@ export async function handle(req,env){
     if(b.status==='confirmed'){const sale=stockSale(after,o.lines,true);o.lines.forEach((l,i)=>l.tracked=sale.lines[i].tracked)}
     if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status))for(const l of o.lines){if(!l.tracked)continue;const p=find(after,'products',l.productId),v=l.variantId?p?.variants.find(v=>v.id===l.variantId):p;if(v)v.stock+=l.qty}
     o.status=b.status;o.updatedAt=new Date().toISOString();
+    if(o.status==='delivered'){o.deliveredAt=o.updatedAt;if(!o.reviewToken)o.reviewToken=createReviewToken();}
     // Once the last open enquiry is resolved, remove archived demo product rows and offers.
     if(['cancelled','delivered'].includes(o.status)){
      const openIds=new Set(after.orders.filter(x=>['pending','confirmed','shipped'].includes(x.status)).flatMap(x=>x.lines.map(l=>l.productId)));

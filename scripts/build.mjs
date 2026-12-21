@@ -22,7 +22,7 @@ function fingerprint(path){
  const ext=extname(path),name=basename(path,ext)+'-'+sha(bytes)+ext;
  writeFileSync(resolve(staticRoot,name),bytes);const url='/_static/'+name;versions.set(path,url);return url;
 }
-for(const page of ['index','catalog','category','product','cart','order','offers','admin']){
+for(const page of ['index','catalog','category','product','cart','order','offers','review','admin']){
  let html=readFileSync(resolve(root,page+'.html'),'utf8');
  html=html.replace(/((?:src|href)=")((?:js|css)\/[\w./-]+\.(?:js|css))(")/g,(_,a,path,b)=>a+fingerprint(path)+b);
  html=html.replace(/((?:src|href)=")(assets\/[\w.-]+)(")/g,(_,a,path,b)=>a+(assetMap[path]||path)+b);

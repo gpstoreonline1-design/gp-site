@@ -303,3 +303,18 @@ body[data-page] #siteHeader{min-height:84px}
  .delivery-section{margin-top:28px}
 }
 @media(prefers-reduced-motion:reduce){.listing-button,.share-button{transition:none}}
+
+/* Related products on every item detail page */
+.related-section{margin:64px 0 20px;min-width:0}
+.related-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+.related-heading h2{font-size:21px;line-height:1.3;margin:0;font-weight:600;letter-spacing:-.025em}
+.related-controls{display:flex;gap:8px;flex-shrink:0}
+.related-controls button{display:grid;place-items:center;width:36px;height:36px;border:1px solid #dedede;border-radius:50%;background:#fff;color:#171717;cursor:pointer;padding:8px}
+.related-controls button svg{width:18px;height:18px;display:block}
+.related-controls button:disabled{opacity:.35;cursor:default}
+.related-track{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 64px)/5);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:12px;overscroll-behavior-x:contain}
+.related-track::-webkit-scrollbar{display:none}
+.related-track>.product{scroll-snap-align:start;min-width:0}
+@media(max-width:1000px){.related-track{grid-auto-columns:calc((100% - 48px)/4)}}
+@media(max-width:650px){.related-section{margin-top:44px}.related-heading{margin-bottom:14px}.related-heading h2{font-size:18px}.related-track{grid-auto-columns:44%;gap:12px}.related-controls button{width:32px;height:32px}}
+@media(prefers-reduced-motion:reduce){.related-track{scroll-behavior:auto}}

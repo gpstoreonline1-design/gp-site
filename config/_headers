@@ -18,3 +18,16 @@
   ! Cache-Control
   Cache-Control: no-cache
   Content-Type: application/manifest+json
+
+/review
+  ! Cache-Control
+  Cache-Control: no-store
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+/review.html
+  ! Cache-Control
+  Cache-Control: no-store
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow

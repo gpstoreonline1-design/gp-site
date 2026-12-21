@@ -45,3 +45,7 @@ Verify real product photos, prices, inventory, store policies, and privacy handl
 
 ## Installable GP Store
 The storefront includes an app manifest, GP logo and service worker. Install from the browser menu on supported devices. Store and admin data stay live; the service worker caches only versioned public static assets and never stores order or account data. Staff accounts and staff sales routes are disabled; legacy rows remain for historical preservation. The demo cleanup runs automatically against the configured database, and demos tied to open enquiries are hidden without erasing customer records.
+
+## Post-delivery customer reviews
+
+Mark a shipped enquiry as Delivered in admin. A private, order-specific review link is created automatically. Choose **Send review link** to open a prefilled WhatsApp message to the original customer, then send it yourself; there is no automated WhatsApp API. Copy review link is also available. Previously delivered enquiries have a Create review link button. Customers can review each purchased product option once with a 1–5 star rating and a written review. The admin Reviews tab shows the original ordered item, option, quantity, price, customer details, order reference and review date. Reviews are not publicly listed. The private link must be kept confidential. If a resolved enquiry is permanently deleted, its linked reviews are also deleted. The feature uses the existing records table; no SQL migration is needed.
