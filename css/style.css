@@ -318,3 +318,22 @@ body[data-page] #siteHeader{min-height:84px}
 @media(max-width:1000px){.related-track{grid-auto-columns:calc((100% - 48px)/4)}}
 @media(max-width:650px){.related-section{margin-top:44px}.related-heading{margin-bottom:14px}.related-heading h2{font-size:18px}.related-track{grid-auto-columns:44%;gap:12px}.related-controls button{width:32px;height:32px}}
 @media(prefers-reduced-motion:reduce){.related-track{scroll-behavior:auto}}
+
+/* Homepage sponsor logo strip */
+.sponsors-section{background:#fff;color:#171717;padding:48px 0 38px;overflow:hidden}
+.sponsors-heading{position:relative;display:flex;justify-content:center;align-items:center;margin:0 6% 14px;min-height:30px}
+.sponsors-heading h2{margin:0;font-size:22px;font-weight:600;letter-spacing:-.025em}
+.sponsor-motion{position:absolute;right:0;top:50%;transform:translateY(-50%);border:0;background:transparent;color:#555;font:inherit;font-size:12px;cursor:pointer;padding:8px}
+.sponsor-motion:focus-visible{outline:2px solid #f10306;outline-offset:2px}
+.sponsor-window{position:relative;overflow:hidden}
+.sponsor-track{display:flex;width:max(200%,1120px);animation:sponsor-marquee 20s linear infinite;will-change:transform}
+.sponsor-logo-group{display:flex;align-items:center;justify-content:space-around;flex:0 0 50%;min-width:0;padding:0 2%}
+.sponsor-logo{display:flex;align-items:center;justify-content:center;width:50%;height:150px}
+.sponsor-logo img{display:block;height:auto;object-fit:contain;max-width:100%;max-height:100%}
+.sponsor-logo .sponsor-tgs{width:180px}
+.sponsor-logo .sponsor-quartz{width:450px}
+.sponsor-track.is-paused{animation-play-state:paused}
+@keyframes sponsor-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(hover:hover){.sponsor-window:hover .sponsor-track{animation-play-state:paused}}
+@media(max-width:650px){.sponsors-section{padding:32px 0 24px}.sponsors-heading{margin-bottom:10px}.sponsors-heading h2{font-size:18px}.sponsor-logo{height:112px}.sponsor-logo .sponsor-tgs{width:135px}.sponsor-logo .sponsor-quartz{width:330px}}
+@media(prefers-reduced-motion:reduce){.sponsor-track{animation:none;width:100%;will-change:auto}.sponsor-logo-group{flex-basis:100%}.sponsor-logo-group[aria-hidden="true"]{display:none}.sponsor-motion{display:none}}

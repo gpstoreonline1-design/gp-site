@@ -12,7 +12,7 @@ const qtyMax=(p,v)=>p.trackStock?Math.min(99,(v||p).stock):99;
 function persist(){try{localStorage.setItem('gpstore-bag-v2',JSON.stringify(bag))}catch{}$('count').textContent=bag.reduce((n,l)=>n+l.qty,0)}
 const legal={'About us':'GPSTORE brings together gadgets, trending finds, educational toys and gifts.','Contact':'Contact GPSTORE on WhatsApp at +91 94006 49499.','Terms & Conditions':'Submitting an enquiry does not finalize a purchase. GPSTORE will confirm availability, delivery fees and the final order details directly.','Privacy Policy':'We store the delivery details you submit so GPSTORE can handle your enquiry. Continuing to WhatsApp shares the order details with GPSTORE through WhatsApp. Contact us to request correction or deletion of your information.','Shipping & Returns':'Shipping fees, delivery time and return conditions are confirmed by GPSTORE before you finalize your order.'};
 $('siteHeader').innerHTML='<a class="brand" href="index.html" aria-label="GPSTORE home"><img src="'+esc(imageUrl('assets/mark.png'))+'" alt="GP"><span>store</span></a><div class="tools"><a class="catalog-nav" href="catalog.html">Catalog</a><a class="tool-link bag-tool" href="cart.html" aria-label="Shopping bag">'+svg('cart')+'<span id="count">0</span></a></div>';
-$('siteFooter').innerHTML='<div><img src="'+esc(imageUrl('assets/mark.png'))+'" alt="GP"><h2>Good finds live here.</h2><p>Gadgets, play and thoughtful little gifts.</p><div class="footer-social"><a href="https://www.instagram.com/gpstore.in/" target="_blank" rel="noopener noreferrer"><img src="'+esc(imageUrl('assets/instagram-logo.svg'))+'" alt="" width="24" height="24"><span>Instagram</span></a><a href="https://wa.me/919400649499" target="_blank" rel="noopener noreferrer"><img src="'+esc(imageUrl('assets/whatsapp-logo.svg'))+'" alt="" width="24" height="24"><span>WhatsApp</span></a></div></div><div class="footer-links">'+Object.keys(legal).map(k=>'<button data-info="'+esc(k)+'">'+esc(k)+'</button>').join('')+'<button id="installApp" type="button" hidden>Install app</button></div><small>© 2026 GPSTORE. All rights reserved.</small><div class="footer-sponsor"><span>Sponsored by</span><a href="https://quartzwebsolutions.com" target="_blank" rel="noopener noreferrer"><img src="'+esc(imageUrl('assets/quartz-sponsor-logo.png'))+'" alt="Quartz Web Solutions logo"><span>Quartz Web Solutions</span></a></div>';
+$('siteFooter').innerHTML='<div><img src="'+esc(imageUrl('assets/mark.png'))+'" alt="GP"><h2>Good finds live here.</h2><p>Gadgets, play and thoughtful little gifts.</p><div class="footer-social"><a href="https://www.instagram.com/gpstore.in/" target="_blank" rel="noopener noreferrer"><img src="'+esc(imageUrl('assets/instagram-logo.svg'))+'" alt="" width="24" height="24"><span>Instagram</span></a><a href="https://wa.me/919400649499" target="_blank" rel="noopener noreferrer"><img src="'+esc(imageUrl('assets/whatsapp-logo.svg'))+'" alt="" width="24" height="24"><span>WhatsApp</span></a></div></div><div class="footer-links">'+Object.keys(legal).map(k=>'<button data-info="'+esc(k)+'">'+esc(k)+'</button>').join('')+'<button id="installApp" type="button" hidden>Install app</button></div><small>© 2026 GPSTORE. All rights reserved.</small><div class="footer-sponsor"><span>Developed by</span><a href="https://quartzwebsolutions.com" target="_blank" rel="noopener noreferrer"><img src="'+esc(imageUrl('assets/quartz-sponsor-logo.png'))+'" alt="Quartz Web Solutions logo"><span>Quartz Web Solutions</span></a></div>';
 persist();
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.close)$(b.dataset.close).close();if(b.dataset.info){$('infoContent').innerHTML='<h2>'+esc(b.dataset.info)+'</h2><p>'+esc(legal[b.dataset.info])+'</p>';$('info').showModal()}});
 let toastTimer;function toast(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',1800)}
@@ -178,4 +178,15 @@ window.addEventListener('appinstalled',()=>{installPrompt=null;if(installApp)ins
 if('serviceWorker' in navigator){
  const register=()=>navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).catch(()=>{});
  if(document.readyState==='complete')register();else window.addEventListener('load',register,{once:true});
+}
+
+// Homepage sponsor marquee: pause or resume independently of the product carousel.
+const sponsorMotionButton=document.getElementById('sponsorMotion');
+if(sponsorMotionButton){
+ const sponsorTrack=document.querySelector('.sponsor-track');
+ sponsorMotionButton.addEventListener('click',()=>{
+  const paused=sponsorTrack.classList.toggle('is-paused');
+  sponsorMotionButton.textContent=paused?'Play':'Pause';
+  sponsorMotionButton.setAttribute('aria-label',paused?'Play sponsor logos':'Pause sponsor logos');
+ });
 }
