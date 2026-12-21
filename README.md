@@ -58,7 +58,7 @@ No new D1 migration is required: product reviews use an independent section of t
 
 ## SEO and search
 
-Search across names, descriptions, keywords, categories, subcategories, barcodes and variant options via the shared storefront search bar. Search queries include out-of-stock published products by default. Hidden products remain excluded.
+Search across names, descriptions, keywords, categories, subcategories, barcodes and variant options via the shared header search icon, which opens a search field on demand. Search queries include out-of-stock published products by default. Hidden products remain excluded.
 
 Cloudflare Pages Functions provides server-rendered product/category/catalog content, canonical links, per-page descriptions, product and organization JSON-LD, social previews, robots.txt and a dynamic sitemap.xml. Set the optional Pages environment variable SITE_URL to the actual production origin (for example, https://your-domain.example) to ensure canonical URLs and sitemap entries use the preferred domain instead of the incoming Pages hostname. Submit /sitemap.xml in Google Search Console after deploying. The review form, checkout, bag and admin pages are noindex; mobile numbers are never part of public markup. Ranking is not guaranteed.
 

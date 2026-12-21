@@ -383,3 +383,13 @@ body[data-page] #siteHeader{min-height:84px}
 .store-search-field button{background:#f10306;color:#fff;border-radius:7px;font-size:13px;font-weight:700;padding:10px 16px;flex:none}
 @media(max-width:650px){.store-search{padding:8px 5% 13px}.store-search-field{gap:8px}.store-search-field button{padding:10px 12px}}
 .home-main-title{font-size:clamp(22px,4vw,34px);letter-spacing:-.04em;margin:0;line-height:1.15;color:#171717}
+
+
+/* Collapsible header search — no empty search row when closed. */
+.store-search[hidden]{display:none!important}
+body[data-page] #siteHeader .header-search-toggle{flex:0 0 40px;display:flex;align-items:center;justify-content:center;width:40px;min-width:40px;height:40px;padding:8px;background:transparent;border-radius:8px;color:#171717}
+body[data-page] #siteHeader .header-search-toggle:hover{background:#f4f4f4}
+body[data-page] #siteHeader .header-search-toggle[aria-expanded="true"]{background:#fff0f0;color:#f10306}
+body[data-page] #siteHeader .header-search-toggle:focus-visible{outline:2px solid #f10306;outline-offset:2px}
+.header-search-toggle svg{width:22px;height:22px;flex:none}
+@media(max-width:450px){body[data-page] #siteHeader .tools{gap:4px;align-items:center}body[data-page] #siteHeader .header-search-toggle{flex-basis:36px;width:36px;min-width:36px;padding:6px}body[data-page] #siteHeader .bag-tool{padding:0 4px}.store-search{padding-top:2px}}
