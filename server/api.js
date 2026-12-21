@@ -170,6 +170,10 @@ export async function handle(req,env){
     if(b.status==='confirmed'){const sale=stockSale(after,o.lines,true);o.lines.forEach((l,i)=>l.tracked=sale.lines[i].tracked)}
     if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status))for(const l of o.lines){if(!l.tracked)continue;const p=find(after,'products',l.productId),v=l.variantId?p?.variants.find(v=>v.id===l.variantId):p;if(v)v.stock+=l.qty}
     o.status=b.status;o.updatedAt=new Date().toISOString();
+   }else if((m=path.match(/^\/api\/admin\/products\/([\w-]+)\/trending$/))&&method==='PATCH'){
+    roles(['admin','management']);const product=find(after,'products',m[1]);if(!product)fail('Product not found',404);
+    if(typeof b.trending!=='boolean')fail('Invalid trending selection');
+    product.trending=b.trending;result={id:product.id,trending:product.trending};
    }else if((m=path.match(/^\/api\/admin\/(products|categories|policies|banners|offers)(?:\/([\w-]+))?$/))){
     roles(['admin','management']);const [,c,id]=m,current=id?find(after,c,id):null;if(id&&!current)fail('Item not found',404);
     if((method==='POST'&&!id)||(method==='PUT'&&id)){
@@ -180,6 +184,7 @@ export async function handle(req,env){
      if(c==='products')after.offers=after.offers.filter(o=>o.productId!==item.id||!o.variantId||item.variants.some(v=>v.id===o.variantId));
      result=item;
     }else if(method==='DELETE'&&id){
+     if(c==='categories'&&id==='trending')fail('Trending Products is a fixed collection; you can hide it instead');
      if(c==='categories'&&after.products.some(p=>p.category===id))fail('Move products before deleting category');
      if(c==='products'&&after.orders.some(o=>['pending','confirmed','shipped'].includes(o.status)&&o.lines.some(l=>l.productId===id)))fail('Resolve open enquiries first or hide product');
      after[c]=after[c].filter(x=>x.id!==id);
