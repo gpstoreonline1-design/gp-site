@@ -37,8 +37,11 @@ If deploying a new database instead, use the D1 Dashboard Console to execute 000
 - Red GP banner: assets/gp-default-banner.png, permanently displayed on the homepage.
 - Optional promotions can be created separately through the Banners section.
 - All active categories remain visible when empty. Categories default to available items; choose All items to see sold-out items.
-- Admin can add/edit/delete categories, replace or remove their photos, and manage products, offers, inventory, promotional banners, product policies, employees, sales and enquiries. The fixed brand contacts are not editable by any admin role.
+- Admin can add/edit/delete categories, replace or remove their photos, and manage products, offers, inventory, promotional banners, product policies, and enquiries. The fixed brand contacts are not editable through admin.
 
 ## Before launch
 
-Verify original sample products, photos, prices, inventory, real store policies, and privacy handling. Enable appropriate Cloudflare protection and back up D1. WhatsApp opens a prepared message, but the customer still has to send it. Confirm operational behavior on the deployed website. API/database regression tests and source/build checks passed; production deployment and full visual browser testing remain unverified.
+Verify real product photos, prices, inventory, store policies, and privacy handling. Enable appropriate Cloudflare protection and back up D1. WhatsApp opens a prepared message, but the customer still has to send it. Confirm operational behavior on the deployed website. API/database regression tests and source/build checks passed; production deployment and full visual browser testing remain unverified.
+
+## Installable GP Store
+The storefront includes an app manifest, GP logo and service worker. Install from the browser menu on supported devices. Store and admin data stay live; the service worker caches only versioned public static assets and never stores order or account data. Staff accounts and staff sales routes are disabled; legacy rows remain for historical preservation. The demo cleanup runs automatically against the configured database, and demos tied to open enquiries are hidden without erasing customer records.

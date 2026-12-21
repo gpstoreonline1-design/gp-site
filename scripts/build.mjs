@@ -25,9 +25,15 @@ function fingerprint(path){
 for(const page of ['index','catalog','category','product','cart','order','offers','admin']){
  let html=readFileSync(resolve(root,page+'.html'),'utf8');
  html=html.replace(/((?:src|href)=")((?:js|css)\/[\w./-]+\.(?:js|css))(")/g,(_,a,path,b)=>a+fingerprint(path)+b);
- html=html.replace(/(src=")(assets\/[\w.-]+)(")/g,(_,a,path,b)=>a+(assetMap[path]||path)+b);
+ html=html.replace(/((?:src|href)=")(assets\/[\w.-]+)(")/g,(_,a,path,b)=>a+(assetMap[path]||path)+b);
  writeFileSync(resolve(out,page+'.html'),html);
 }
+const manifest=JSON.parse(readFileSync(resolve(root,'manifest.webmanifest'),'utf8'));
+for(const icon of manifest.icons)icon.src=assetMap[icon.src.replace(/^\//,'')]||icon.src;
+writeFileSync(resolve(out,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');
+const sw=readFileSync(resolve(root,'sw.js'),'utf8');
+const swVersion=sha(sw+JSON.stringify(assetMap)+JSON.stringify([...versions]));
+writeFileSync(resolve(out,'sw.js'),'self.GP_SW_VERSION='+JSON.stringify(swVersion)+';\n'+sw);
 // Keep stable original paths available for existing links and older open tabs.
 for(const name of ['_headers','_routes.json','robots.txt'])copyFileSync(resolve(root,'config',name),resolve(out,name));
 console.log('GPSTORE storefront built with fingerprinted assets in dist/');

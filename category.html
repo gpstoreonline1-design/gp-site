@@ -9,6 +9,9 @@
 <link rel="stylesheet" href="css/style.css">
 <script defer src="js/core.js"></script>
 <script defer src="js/store.js"></script>
+<link rel="icon" href="assets/app-icon-192.png" type="image/png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/app-icon-180.png">
 </head>
 <body data-page="category">
 <header id="siteHeader"></header><main id="home"><section id="categoryPage" class="inner-page" aria-busy="true"><a class="back-link" href="catalog.html">← All categories</a><div id="categoryLoading" class="loading-title" aria-hidden="true"></div><div id="categoryReady" hidden><div class="section-head"><h1 id="heading"></h1><select id="sort" aria-label="Sort products"><option value="featured">Featured</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div><div id="categoryFilters" class="category-filters"><input id="filter" type="search" placeholder="Search this category"><select id="subfilter" aria-label="Subcategory"><option value="">All subcategories</option></select><select id="categoryStock" aria-label="Availability"><option value="available" selected>In stock</option><option value="">All items</option><option value="offer">On offer</option></select></div><div id="products" class="products" aria-live="polite"></div><button id="more" class="primary" hidden>Load more</button></div></section><p id="loadError" role="status" hidden></p></main><footer id="siteFooter"></footer><dialog id="info"><button class="close" data-close="info" aria-label="Close">×</button><div id="infoContent"></div></dialog><div id="toast" role="status"></div>

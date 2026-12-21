@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+<defs><linearGradient id="ig" x1="16" y1="256" x2="240" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#f9ce34"/><stop offset=".38" stop-color="#ee3655"/><stop offset=".72" stop-color="#c32d9d"/><stop offset="1" stop-color="#515bd4"/></linearGradient></defs>
+<rect x="24" y="24" width="208" height="208" rx="58" stroke="url(#ig)" stroke-width="21"/>
+<circle cx="128" cy="128" r="49" stroke="url(#ig)" stroke-width="21"/>
+<circle cx="188" cy="68" r="13" fill="#c32d9d"/>
+</svg>

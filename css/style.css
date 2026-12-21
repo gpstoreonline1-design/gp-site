@@ -208,9 +208,9 @@ body[data-page] footer{color:#fff}
 .product-bottom .price s{font-size:12px;font-weight:400;color:#777;margin-left:6px}
 .founders-social{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:24px}
 .founders-social a{display:inline-flex;gap:7px;align-items:center;color:#171717;background:#f6f6f6;padding:11px 13px;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px}
-.founders-social svg{width:21px;height:21px;flex:none}
-.founders-social .whatsapp-link svg{color:#158546}
-.founders-social .instagram-link svg{color:#b62b6b}
+.founders-social img{width:24px;height:24px;object-fit:contain;flex:none}
+
+
 /* Simple compact delivery timeline immediately below the purchase buttons. */
 .delivery-section{min-width:0;margin:16px 0 0;padding:0;border:0;background:transparent}
 .detail-copy .delivery-section h2{font-size:16px;line-height:1.35;letter-spacing:-.02em;margin:0 0 7px}

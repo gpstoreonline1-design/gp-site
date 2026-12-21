@@ -1,11 +1,10 @@
-import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale,demoAssets} from './logic.js';
+import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale,demoAssets,demoNames,isDemoProduct} from './logic.js';
 
-const sections=['categories','products','policies','banners','offers','orders','sales','employees'];
-const publicSections=sections.filter(s=>!['orders','sales','employees'].includes(s));
+const sections=['categories','products','policies','banners','offers','orders'];
+const publicSections=sections.filter(s=>s!=='orders');
 const enc=new TextEncoder(), hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',typeof s==='string'?enc.encode(s):s));
 const secretEqual=async (a,b)=>{const x=await digest(String(a)),y=await digest(String(b));let n=0;for(let i=0;i<x.length;i++)n|=x.charCodeAt(i)^y.charCodeAt(i);return n===0};
-const passwordHash=async (pass,salt)=>hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:100000},await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveBits']),256));
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...headers}});
 const sql=(db,q,...args)=>db.prepare(q).bind(...args);
@@ -34,12 +33,12 @@ async function ensureEquipment(db){
 // Clean up only the original marked demo products. Preserve active enquiries,
  // actual products, customer details, and any product that was repurposed with a real photo.
 async function removeOriginalDemoProducts(db){
- const marker='demo-cleanup-v1',assets=JSON.stringify(demoAssets);
+ const marker='demo-cleanup-v2',assets=JSON.stringify(demoAssets),names=JSON.stringify(demoNames);
  const absent="NOT EXISTS (SELECT 1 FROM records WHERE section='_setup' AND id=?)";
- const eligible="p.section='products' AND EXISTS (SELECT 1 FROM json_each(?) d WHERE d.key=p.id AND d.value=json_extract(p.data,'$.images[0]')) AND EXISTS (SELECT 1 FROM json_each(p.data,'$.policyIds') WHERE value='demo-policy') AND NOT EXISTS (SELECT 1 FROM records o,json_each(o.data,'$.lines') l WHERE o.section='orders' AND json_extract(o.data,'$.status') IN ('pending','confirmed','shipped') AND json_extract(l.value,'$.productId')=p.id)";
+ const eligible="p.section='products' AND EXISTS (SELECT 1 FROM json_each(?) d WHERE d.key=p.id AND d.value=json_extract(p.data,'$.images[0]')) AND (EXISTS (SELECT 1 FROM json_each(p.data,'$.policyIds') WHERE value='demo-policy') OR EXISTS (SELECT 1 FROM json_each(?) n WHERE n.key=p.id AND n.value=lower(trim(json_extract(p.data,'$.name'))))) AND NOT EXISTS (SELECT 1 FROM records o,json_each(o.data,'$.lines') l WHERE o.section='orders' AND json_extract(o.data,'$.status') IN ('pending','confirmed','shipped') AND json_extract(l.value,'$.productId')=p.id)";
  await db.batch([
-  sql(db,"DELETE FROM records WHERE section='offers' AND json_extract(data,'$.productId') IN (SELECT p.id FROM records p WHERE "+eligible+") AND "+absent,assets,marker),
-  sql(db,"DELETE FROM records AS p WHERE "+eligible+" AND "+absent,assets,marker),
+  sql(db,"DELETE FROM records WHERE section='offers' AND json_extract(data,'$.productId') IN (SELECT p.id FROM records p WHERE "+eligible+") AND "+absent,assets,names,marker),
+  sql(db,"DELETE FROM records AS p WHERE "+eligible+" AND "+absent,assets,names,marker),
   sql(db,"DELETE FROM records WHERE section='policies' AND id='demo-policy' AND NOT EXISTS (SELECT 1 FROM records p,json_each(p.data,'$.policyIds') WHERE p.section='products' AND value='demo-policy') AND "+absent,marker),
   sql(db,"DELETE FROM records WHERE section='banners' AND coalesce(json_extract(data,'$.link'),'')='' AND ((id='opening' AND json_extract(data,'$.image')='assets/banner-opening.webp' AND json_extract(data,'$.alt')='Online ordering coming soon') OR (id='progress' AND json_extract(data,'$.image')='assets/banner-progress.webp' AND json_extract(data,'$.alt')='Work in progress')) AND "+absent,marker),
   sql(db,"UPDATE revision SET version=version+1 WHERE id=1 AND "+absent,marker),
@@ -47,9 +46,9 @@ async function removeOriginalDemoProducts(db){
  ]);
 }
 async function snapshot(db,all=true,orderId=null){
- const setup=await sql(db,"SELECT id FROM records WHERE section='_setup' AND id IN ('equipment-v1','demo-cleanup-v1')").all();
+ const setup=await sql(db,"SELECT id FROM records WHERE section='_setup' AND id IN ('equipment-v1','demo-cleanup-v2')").all();
  if(!setup.results.some(r=>r.id==='equipment-v1'))await ensureEquipment(db);
- if(!setup.results.some(r=>r.id==='demo-cleanup-v1'))await removeOriginalDemoProducts(db);
+ if(!setup.results.some(r=>r.id==='demo-cleanup-v2'))await removeOriginalDemoProducts(db);
  const list=all?sections:publicSections;
  const [rev,rows]=await db.batch([sql(db,'SELECT version FROM revision WHERE id=1'),sql(db,'SELECT section,data FROM records WHERE section IN ('+list.map(()=>'?').join(',')+')'+(orderId?' OR (section=\'orders\' AND id=?)':'')+' ORDER BY rowid',...list,...(orderId?[orderId]:[]))]);
  if(!rev.results[0])fail('Database setup incomplete',503);
@@ -87,9 +86,7 @@ async function sessionUser(db,req,env){
  const token=tokenFrom(req);if(!token)return null;
  const s=await sql(db,'SELECT employee FROM sessions WHERE token=? AND expires>?',await digest(token),Date.now()).first();
  if(!s)return null;
- if(s.employee==='owner')return env.ADMIN_PASSWORD&&env.ADMIN_PASSWORD.length>=14?owner(env):null;
- const row=await sql(db,"SELECT data FROM records WHERE section='employees' AND id=?",s.employee).first();
- const u=row&&JSON.parse(row.data);return u?.active?u:null;
+ return s.employee==='owner'&&env.ADMIN_PASSWORD&&env.ADMIN_PASSWORD.length>=14?owner(env):null;
 }
 async function readBody(req){
  if(!req.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))fail('JSON request required',415);
@@ -134,10 +131,6 @@ export async function handle(req,env){
    let u=null;
    if(username===owner(env).username.toLowerCase()){
     if(await secretEqual(password,env.ADMIN_PASSWORD))u=owner(env);
-   }else{
-    const rows=await sql(db,"SELECT data FROM records WHERE section='employees'").all();
-    const e=rows.results.map(r=>JSON.parse(r.data)).find(x=>x.active&&x.username.toLowerCase()===username);
-    if(e&&await secretEqual(await passwordHash(password,e.salt),e.passwordHash))u=e;
    }
    if(!u)fail('Incorrect username or password',401);
    const token=hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -168,10 +161,8 @@ export async function handle(req,env){
   }
   const u=await sessionUser(db,req,env);
   if(!u)fail('Admin sign-in required',401);
-  const roles=allowed=>{if(!allowed.includes(u.role))fail('Role not permitted',403)};
   if(path==='/api/me'&&method==='GET')return json({user:safeUser(u)});
   if(path==='/api/admin/upload'&&method==='POST'){
-   roles(['admin','management']);
    const b=await readBody(req);const m=String(b.data||'').match(/^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
    if(!m)fail('Choose a PNG, JPEG or WebP image');let bytes;try{bytes=Uint8Array.from(atob(m[3]),c=>c.charCodeAt(0))}catch{fail('Invalid image')}
    if(!bytes.length||bytes.length>500000)fail('Compressed image must be under 500 KB');
@@ -183,26 +174,15 @@ export async function handle(req,env){
   }
   const {state,version}=await snapshot(db,true);
   if(path==='/api/admin/data'&&method==='GET'){
-   return json({user:safeUser(u),products:state.products,categories:state.categories,policies:state.policies,banners:state.banners,offers:state.offers,orders:u.role==='sales'?[]:state.orders.map(({fingerprint,...o})=>o),sales:state.sales.filter(s=>u.role!=='sales'||s.staffId===u.id),employees:u.role==='admin'?[safeUser(owner(env)),...state.employees.map(safeUser)]:[]});
+   const products=state.products.filter(p=>!isDemoProduct(p)),ids=new Set(products.map(p=>p.id));
+   return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,...o})=>o)});
   }
+  if(method==='GET')fail('Unknown action',404);
   const after=structuredClone(state),b=method==='DELETE'?{}:await readBody(req);
-  let result={ok:true},invalidate=null;
-  if(path==='/api/admin/sales'&&method==='POST'){
-   result={id:newId(),createdAt:new Date().toISOString(),staffId:u.id,staffName:u.name,...stockSale(after,b.lines,true)};after.sales.push(result);
-  }else if(path==='/api/admin/employees'&&method==='POST'){
-   roles(['admin']);const username=needed(b.username,80),name=needed(b.name),password=String(b.password||'');
-   if(!/^[a-zA-Z0-9_.-]{3,80}$/.test(username)||!['management','sales'].includes(b.role)||password.length<12||password.length>256)fail('Use a valid username, staff role and 12–256 character password');
-   if([owner(env),...after.employees].some(e=>e.username.toLowerCase()===username.toLowerCase()))fail('Username already in use');
-   const id=newId(),salt=newId();after.employees.push({id,username,name,role:b.role,active:true,salt,passwordHash:await passwordHash(password,salt)});
-  }else{
-   let m=path.match(/^\/api\/admin\/employees\/([\w-]+)$/);
-   if(m&&method==='PATCH'){
-    roles(['admin']);const x=find(after,'employees',m[1]);if(!x)fail('Staff account not found',404);
-    if(typeof b.active==='boolean')x.active=b.active;
-    if(b.password){const password=String(b.password);if(password.length<12||password.length>256)fail('Use a 12–256 character password');x.salt=newId();x.passwordHash=await passwordHash(password,x.salt)}
-    invalidate=x.id;
-   }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/slip$/))&&method==='PATCH'){
-    roles(['admin','management']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
+  let result={ok:true};
+  {let m;
+   if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/slip$/))&&method==='PATCH'){
+    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
     o.shipping=shippingDetails(b);
     if(b.slipAmount!==undefined){
      if(!['number','string'].includes(typeof b.slipAmount)||String(b.slipAmount).trim()==='')fail('Enter a valid slip amount');
@@ -211,19 +191,25 @@ export async function handle(req,env){
     o.shippingUpdatedAt=new Date().toISOString();
     result={id:o.id,shipping:o.shipping,shippingUpdatedAt:o.shippingUpdatedAt,slipAmount:o.slipAmount??o.total};
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='DELETE'){
-    roles(['admin']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');after.orders=after.orders.filter(x=>x.id!==o.id);
+    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');after.orders=after.orders.filter(x=>x.id!==o.id);
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='PATCH'){
-    roles(['admin','management']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
+    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
     if(!statusTransitions[o.status]?.includes(b.status))fail('Invalid status change');
     if(b.status==='confirmed'){const sale=stockSale(after,o.lines,true);o.lines.forEach((l,i)=>l.tracked=sale.lines[i].tracked)}
     if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status))for(const l of o.lines){if(!l.tracked)continue;const p=find(after,'products',l.productId),v=l.variantId?p?.variants.find(v=>v.id===l.variantId):p;if(v)v.stock+=l.qty}
     o.status=b.status;o.updatedAt=new Date().toISOString();
+    // Once the last open enquiry is resolved, remove archived demo product rows and offers.
+    if(['cancelled','delivered'].includes(o.status)){
+     const openIds=new Set(after.orders.filter(x=>['pending','confirmed','shipped'].includes(x.status)).flatMap(x=>x.lines.map(l=>l.productId)));
+     const retired=new Set(after.products.filter(p=>isDemoProduct(p)&&!openIds.has(p.id)).map(p=>p.id));
+     after.products=after.products.filter(p=>!retired.has(p.id));after.offers=after.offers.filter(o=>!retired.has(o.productId));
+    }
    }else if((m=path.match(/^\/api\/admin\/products\/([\w-]+)\/trending$/))&&method==='PATCH'){
-    roles(['admin','management']);const product=find(after,'products',m[1]);if(!product)fail('Product not found',404);
+    const product=find(after,'products',m[1]);if(!product||isDemoProduct(product))fail('Product not found',404);
     if(typeof b.trending!=='boolean')fail('Invalid trending selection');
     product.trending=b.trending;result={id:product.id,trending:product.trending};
    }else if((m=path.match(/^\/api\/admin\/(products|categories|policies|banners|offers)(?:\/([\w-]+))?$/))){
-    roles(['admin','management']);const [,c,id]=m,current=id?find(after,c,id):null;if(id&&!current)fail('Item not found',404);
+    const [,c,id]=m,current=id?find(after,c,id):null;if(id&&!current)fail('Item not found',404);
     if((method==='POST'&&!id)||(method==='PUT'&&id)){
      if(c==='products')validateProductImages(b);
      const item=validate(after,c,b,id);
@@ -242,7 +228,6 @@ export async function handle(req,env){
    }else fail('Unknown action',404);
   }
   await commit(db,state,after,version);
-  if(invalidate)await sql(db,'DELETE FROM sessions WHERE employee=?',invalidate).run();
   return json(result);
  }catch(e){if(e.status)return json({error:e.message},e.status);if(/^(Required|Invalid|Select|Choose|Barcode|MRP|Variant|Duplicate|Add at least|Offer price|Quantity|Product unavailable|Not enough|Exact option|Max 99|Enter|Use a GPSTORE|Unknown section)/.test(e.message||''))return json({error:e.message},400);console.error('GPSTORE API error',e.name);return json({error:'Store service unavailable. Please try again.'},500)}
 }
