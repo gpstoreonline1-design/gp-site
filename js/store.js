@@ -10,7 +10,7 @@ const firstImage=p=>imageUrl(p.images?.[0]),minimum=p=>p.type==='simple'?p.price
 function available(p,v){return p?.availability==='in_stock'&&(p.type==='simple'||v?.availability==='in_stock')&&(!p.trackStock||(v||p).stock>0)}
 const qtyMax=(p,v)=>p.trackStock?Math.min(99,(v||p).stock):99;
 function persist(){try{localStorage.setItem('gpstore-bag-v2',JSON.stringify(bag))}catch{}$('count').textContent=bag.reduce((n,l)=>n+l.qty,0)}
-const legal={'About us':'GPSTORE brings together gadgets, trending finds, educational toys and gifts.','Contact':'Contact GPSTORE on WhatsApp at +91 94006 49499.','Terms & Conditions':'Submitting an enquiry does not finalize a purchase. GPSTORE will confirm availability, delivery fees and the final order details directly.','Privacy Policy':'We store the delivery details you submit so GPSTORE can handle your enquiry. Continuing to WhatsApp shares the order details with GPSTORE through WhatsApp. Product reviews publish your name, rating and written review; your phone number stays private with GPSTORE admin. Contact us to request correction or deletion of your information.','Shipping & Returns':'Shipping fees, delivery time and return conditions are confirmed by GPSTORE before you finalize your order.'};
+const legal={'About us':'GPSTORE brings together gadgets, trending finds, educational toys and gifts.','Contact':'Contact GPSTORE on WhatsApp at +91 94006 49499.','Terms & Conditions':'Submitting an enquiry does not finalize a purchase. GPSTORE will confirm availability, delivery fees and the final order details directly.','Privacy Policy':'We store the delivery details you submit so GPSTORE can handle your enquiry. Continuing to WhatsApp shares the order details with GPSTORE through WhatsApp. Product reviews publish your name, rating, written review and any photo you submit. Contact us to request correction or deletion of your information.','Shipping & Returns':'Shipping fees, delivery time and return conditions are confirmed by GPSTORE before you finalize your order.'};
 $('siteHeader').innerHTML='<a class="brand" href="index.html" aria-label="GPSTORE home"><img src="'+esc(imageUrl('assets/mark.png'))+'" alt="GP"><span>store</span></a><div class="tools"><a class="catalog-nav" href="catalog.html">Catalog</a><button type="button" id="headerSearchToggle" class="tool-link header-search-toggle" aria-label="Open search" aria-expanded="false" aria-controls="storeSearchPanel" title="Search">'+svg('search')+'</button><a class="tool-link bag-tool" href="cart.html" aria-label="Shopping bag">'+svg('cart')+'<span id="count">0</span></a></div>';
 // Search is hidden by default and opens from the shared header icon.
 const searchForm=document.createElement('form');searchForm.className='store-search';searchForm.id='storeSearchPanel';searchForm.hidden=true;searchForm.method='get';searchForm.action='catalog.html';searchForm.setAttribute('role','search');
@@ -145,23 +145,22 @@ function renderOffers(){
  listingControls($('offerControls'),rows,{allowCategory:true,offerOnly:true},filter=>productCards(filteredRows(rows,filter),'No matching items'));$('offerControls').hidden=false;
 }
 function addBag(p,v,qty){const key=v?.id||'',line=bag.find(l=>l.productId===p.id&&l.variantId===key);if(!available(p,v)||qty<1||qty+(line?.qty||0)>qtyMax(p,v)){toast('Requested quantity is unavailable');return false}if(line)line.qty+=qty;else bag.push({productId:p.id,variantId:key,qty});persist();toast('Added to bag');return true}
-const reviewUrl=id=>'review.html?item='+encodeURIComponent(id);
 const reviewStars=n=>'<span class="product-review-stars" role="img" aria-label="'+Number(n)+' out of 5 stars">'+Array.from({length:5},(_,i)=>'<span class="'+(i<n?'filled':'')+'">'+svg('star')+'</span>').join('')+'</span>';
 function renderProductReviews(p){
- const section=document.createElement('section');section.className='product-reviews';section.id='reviews';
- section.innerHTML='<div class="product-review-heading"><div><h2>Customer reviews</h2><p class="review-overview" role="status">Loading reviews…</p></div><div class="review-link-actions"><a class="secondary" href="'+reviewUrl(p.id)+'">Write a review</a><button type="button" class="share-button review-share" aria-label="Share product review link">'+svg('share')+'</button></div></div><div class="public-review-list"></div><button class="secondary more-reviews" type="button" hidden>Load more reviews</button>';
+ const section=document.createElement('section');section.className='product-reviews';section.id='reviews';section.hidden=true;
+ section.innerHTML='<div class="product-review-heading"><div><h2>Customer reviews</h2><p class="review-overview" role="status"></p></div></div><div class="public-review-list"></div><button class="secondary more-reviews" type="button" hidden>Load more reviews</button>';
  $('productContent').append(section);
  const summary=section.querySelector('.review-overview'),list=section.querySelector('.public-review-list'),more=section.querySelector('.more-reviews');
- section.querySelector('.review-share').onclick=()=>sharePage('Review '+p.name,reviewUrl(p.id));
  let next=0,loading=false;
  async function load(){if(loading||next===null)return;loading=true;more.disabled=true;try{
   const response=await api('/api/product-reviews/'+encodeURIComponent(p.id)+'?offset='+next);
   if(!section.isConnected)return;
-  summary.textContent=response.total?Number(response.average).toFixed(1)+' / 5 · '+response.total+' '+(response.total===1?'review':'reviews'):'No reviews yet.';
+  if(!response.total){section.hidden=true;next=null;return}
+  section.hidden=false;summary.textContent=response.total?Number(response.average).toFixed(1)+' / 5 · '+response.total+' '+(response.total===1?'review':'reviews'):'No reviews yet.';
   if(next===0)list.innerHTML='';
-  list.insertAdjacentHTML('beforeend',response.items.map(r=>'<article class="public-review-card"><div class="public-review-top"><strong>'+esc(r.name)+'</strong><time datetime="'+esc(r.createdAt)+'">'+esc(new Date(r.createdAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}))+'</time></div>'+reviewStars(r.rating)+'<p>'+esc(r.description)+'</p></article>').join(''));
+  list.insertAdjacentHTML('beforeend',response.items.map(r=>'<article class="public-review-card"><div class="public-review-top"><strong>'+esc(r.name)+'</strong><time datetime="'+esc(r.createdAt)+'">'+esc(new Date(r.createdAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}))+'</time></div>'+reviewStars(r.rating)+'<p>'+esc(r.description)+'</p>'+(r.image?'<a class="public-review-photo" href="'+esc(imageUrl(r.image))+'" target="_blank" rel="noopener"><img src="'+esc(imageUrl(r.image))+'" alt="Review photo by '+esc(r.name)+'" width="1000" height="750" loading="lazy"></a>':'')+'</article>').join(''));
   next=response.next;more.hidden=next===null;
- }catch(e){summary.textContent=e.message;more.textContent='Try again';more.hidden=false}finally{loading=false;more.disabled=false}}
+ }catch(e){if(!section.hidden){summary.textContent=e.message;more.textContent='Try again';more.hidden=false}}finally{loading=false;more.disabled=false}}
  more.onclick=()=>{more.textContent='Load more reviews';load()};load();
 }
 function detail(){const p=findProduct(params.get('item'));if(!p){$('productContent').innerHTML='<h1>Product not found.</h1><a class="primary" href="catalog.html">Browse categories</a>';return}

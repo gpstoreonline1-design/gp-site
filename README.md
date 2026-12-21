@@ -46,15 +46,13 @@ Verify real product photos, prices, inventory, store policies, and privacy handl
 ## Installable GP Store
 The storefront includes an app manifest, GP logo and service worker. Install from the browser menu on supported devices. Store and admin data stay live; the service worker caches only versioned public static assets and never stores order or account data. Staff accounts and staff sales routes are disabled; legacy rows remain for historical preservation. The demo cleanup runs automatically against the configured database, and demos tied to open enquiries are hidden without erasing customer records.
 
-## Product reviews
+## Product reviews and photo rules
 
-Each product has a shareable review link (Review link in the admin Products list, or the link/share icon on its public product page). The form requires name, mobile number, 1–5 stars and a written review. Name, rating and text appear on that product's public page; the mobile number is private. One review is allowed per number per product (numbers are not OTP-verified). Admin can search, hide, restore or delete reviews. The general footer feedback feature has been removed; old feedback records, if any, remain private and inaccessible through the retired feature.
+Use the **Review link** button in admin Products to create a private, single-use link (valid for 30 days). Send it to one customer; generate another for the next customer. No form or review link is displayed publicly on product pages. Only holders of an unused invitation can submit. Name, rating, description and an optional uploaded photo are public; no phone number is requested. An empty or fully hidden review section is not shown. Admin can hide, restore or permanently delete reviews and their uploaded photos. A deleted product's reviews and invitations are removed along with its unreferenced database image blobs; shared images and past order history remain intact. New photo removals are applied when the product is saved. Static bundled artwork and externally hosted URLs cannot be deleted by D1. Previously cached media may remain on a browser until its old cache expires.
 
-Order-linked review links are retired. Existing order data is preserved but former order-linked reviews are not republished. Admin Enquiries and checkout continue to work.
+Product, variant and category uploads require exactly 1000 × 750 px (4:3), with up to 12 photos. Existing images fit within the new frames without cropping. Customer review photos are automatically fitted to a 4:3 canvas. Category images also use 4:3 display frames; banners keep their original ratio. Sponsor cards remain separate brand assets.
 
-Product and variant photo uploads require exactly 600 × 1000 px (3:5). Upload up to 12 product photos, selecting multiple files at once or adding them later. Existing photos are fitted without cropping. Category, banner and sponsor images retain their own formats.
-
-No new D1 migration is required: product reviews use an independent section of the existing records table.
+No new D1 migration is required. Keep the existing D1 database.
 
 ## SEO and search
 

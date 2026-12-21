@@ -57,6 +57,8 @@ async function snapshot(db,all=true,orderId=null){
  for(const r of rows.results)state[r.section].push(JSON.parse(r.data));
  return {state,version:rev.results[0].version};
 }
+const mediaIds=value=>[...new Set((JSON.stringify(value)||'').match(/\/api\/media\/[a-f0-9]{64}/g)||[])].map(v=>v.slice(-64));
+const unreferencedMedia=(db,ids)=>sql(db,"DELETE FROM media WHERE id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM records WHERE instr(data,'/api/media/'||media.id)>0)",JSON.stringify(ids));
 async function commit(db,before,after,version){
  const ops=[];
  for(const section of sections){
@@ -68,6 +70,15 @@ async function commit(db,before,after,version){
   }
   for(const id of current.keys())ops.push(sql(db,'DELETE FROM records WHERE section=? AND id=?',section,id));
  }
+ // Delete image blobs when a saved record drops its last reference. Product
+ // removal also removes all reviews and unused customer review invitations.
+ const removedProducts=before.products.filter(p=>!after.products.some(x=>x.id===p.id)).map(p=>p.id);
+ const retainedMedia=new Set(mediaIds(after)),dropped=mediaIds(before).filter(id=>!retainedMedia.has(id));
+ for(const productId of removedProducts){
+  ops.push(sql(db,"DELETE FROM media WHERE id IN (SELECT substr(json_extract(data,'$.image'),12) FROM records WHERE section='product_reviews' AND json_extract(data,'$.productId')=?) AND NOT EXISTS (SELECT 1 FROM records r WHERE instr(r.data,'/api/media/'||media.id)>0 AND NOT (r.section='product_reviews' AND json_extract(r.data,'$.productId')=?))",productId,productId));
+  ops.push(sql(db,"DELETE FROM records WHERE section IN ('product_reviews','review_invites') AND json_extract(data,'$.productId')=?",productId));
+ }
+ if(dropped.length)ops.push(unreferencedMedia(db,dropped));
  if(!ops.length)return;
  if(ops.length>90)fail('Too many changes at once; split this update');
  // CHECK constraint aborts the whole atomic D1 batch if another request committed first.
@@ -117,25 +128,23 @@ async function validateNewProductPhotos(db,item,current){
  const urls=p=>[...(p?.images||[]),...(p?.variants||[]).map(v=>v.image)].filter(Boolean);
  const existing=new Set(urls(current));
  const added=[...new Set(urls(item))].filter(url=>!existing.has(url));
- const ids=added.map(url=>{const m=url.match(/^\/api\/media\/([a-f0-9]{64})$/);if(!m)fail('Upload product images at exactly 600 × 1000 px');return m[1]});
+ const ids=added.map(url=>{const m=url.match(/^\/api\/media\/([a-f0-9]{64})$/);if(!m)fail('Upload images at exactly 1000 × 750 px');return m[1]});
  for(let i=0;i<ids.length;i+=16){
   const group=ids.slice(i,i+16);
   const rows=(await sql(db,'SELECT id,type,substr(bytes,1,65536) AS bytes FROM media WHERE id IN ('+group.map(()=>'?').join(',')+')',...group).all()).results;
-  if(rows.length!==group.length||rows.some(row=>!isProductImage(new Uint8Array(row.bytes),row.type)))fail('Every new product and variant image must be exactly 600 × 1000 px');
+  if(rows.length!==group.length||rows.some(row=>!isProductImage(new Uint8Array(row.bytes),row.type)))fail('Every new product, variant and category image must be exactly 1000 × 750 px');
  }
 }
 // Product reviews use their own records section, not orders.
 const productReviewSection='product_reviews';
 function customerMessage(b){
  const name=typeof b.name==='string'?b.name.trim():'';
- const phone=typeof b.phone==='string'?b.phone.replace(/[\s()-]/g,''):'';
  const description=typeof b.description==='string'?b.description.trim():'';
  const rating=Number(b.rating);
  if(!name||name.length>100)fail('Enter your name (up to 100 characters)');
- if(!/^(?:\+91)?[6-9]\d{9}$/.test(phone))fail('Enter a valid Indian mobile number');
  if(!Number.isInteger(rating)||rating<1||rating>5)fail('Choose a rating from 1 to 5 stars');
  if(!description||description.length>1000)fail('Enter a review of 1–1000 characters');
- return {name,phone:phone.replace(/^\+91/,''),rating,description};
+ return {name,rating,description};
 }
 async function visibleProduct(db,id){
  if(!/^[a-zA-Z0-9_-]{1,100}$/.test(id))fail('Product not found',404);
@@ -147,22 +156,37 @@ async function visibleProduct(db,id){
  return p;
 }
 const pageOffset=url=>Math.min(1000000,Math.max(0,Math.floor(Number(url.searchParams.get('offset'))||0)));
-function publicReview(r){return {id:r.id,name:r.name,rating:r.rating,description:r.description,createdAt:r.createdAt}}
+function publicReview(r){return {id:r.id,name:r.name,rating:r.rating,description:r.description,image:r.image||'',createdAt:r.createdAt}}
 async function readProductReviews(db,p,url){
  const offset=pageOffset(url),where="section=? AND json_extract(data,'$.productId')=? AND coalesce(json_extract(data,'$.hidden'),0)=0",args=[productReviewSection,p.id];
  const [summary,page]=await db.batch([sql(db,"SELECT count(*) AS total,avg(json_extract(data,'$.rating')) AS average FROM records WHERE "+where,...args),sql(db,'SELECT data FROM records WHERE '+where+' ORDER BY rowid DESC LIMIT 13 OFFSET ?',...args,offset)]);
  const meta=summary.results[0],items=page.results.slice(0,12).map(r=>publicReview(JSON.parse(r.data)));
  return {product:{id:p.id,name:p.name,image:p.images?.[0]||''},total:meta.total,average:meta.average||0,items,next:page.results.length>12?offset+12:null};
 }
-async function saveProductReview(db,p,b){
- const message=customerMessage(b),id=await digest(p.id+'|'+message.phone);
- const item={id,productId:p.id,productName:p.name,...message,createdAt:new Date().toISOString(),hidden:false};
- const result=await sql(db,'INSERT OR IGNORE INTO records(section,id,data) VALUES(?,?,?)',productReviewSection,id,JSON.stringify(item)).run();
- if(!result.meta?.changes){
-  const row=await sql(db,'SELECT data FROM records WHERE section=? AND id=?',productReviewSection,id).first();
-  const old=row&&JSON.parse(row.data);
-  if(!old||old.name!==item.name||old.rating!==item.rating||old.description!==item.description)fail('A review has already been submitted for this product using this number.',409);
- }
+// Admin-issued, single-use invitations. Only the hash is stored; no token
+// appears in the product catalogue, public review list, or public SEO markup.
+async function reviewInvite(db,b){
+ if(typeof b.token!=='string'||!/^[a-f0-9]{64}$/.test(b.token))fail('Open the review link shared by GPSTORE.',403);
+ const id=await digest(b.token),row=await sql(db,"SELECT data FROM records WHERE section='review_invites' AND id=?",id).first(),invite=row&&JSON.parse(row.data);
+ if(!invite||invite.productId!==b.productId||invite.expires<Date.now())fail('This review link is invalid, expired or already used.',410);
+ return {id,product:await visibleProduct(db,invite.productId)};
+}
+async function reviewPhoto(data){
+ if(!data)return null;
+ const m=String(data).match(/^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+ if(!m)fail('Choose a PNG, JPEG or WebP review photo');
+ let bytes;try{bytes=Uint8Array.from(atob(m[3]),c=>c.charCodeAt(0))}catch{fail('Invalid image')}
+ if(!bytes.length||bytes.length>500000||!isProductImage(bytes,m[1]))fail('Review images must be 1000 × 750 px and under 500 KB');
+ return {id:hex(crypto.getRandomValues(new Uint8Array(32))),type:m[1],bytes};
+}
+async function saveProductReview(db,invite,b){
+ const message=customerMessage(b),p=invite.product,photo=await reviewPhoto(b.image),id=hex(crypto.getRandomValues(new Uint8Array(32)));
+ const item={id,productId:p.id,productName:p.name,...message,image:photo?'/api/media/'+photo.id:'',createdAt:new Date().toISOString(),hidden:false};
+ const guard=sql(db,"INSERT INTO write_guard(ok) VALUES(CASE WHEN EXISTS(SELECT 1 FROM records WHERE section='review_invites' AND id=? AND json_extract(data,'$.expires')>=?) AND EXISTS(SELECT 1 FROM records WHERE section='products' AND id=? AND json_extract(data,'$.availability')<>'hidden') THEN 1 ELSE 0 END)",invite.id,Date.now(),p.id);
+ const ops=[guard];
+ if(photo)ops.push(sql(db,'INSERT INTO media(id,type,bytes) VALUES(?,?,?)',photo.id,photo.type,photo.bytes.buffer));
+ ops.push(sql(db,'INSERT INTO records(section,id,data) VALUES(?,?,?)',productReviewSection,id,JSON.stringify(item)),sql(db,"DELETE FROM records WHERE section='review_invites' AND id=?",invite.id),sql(db,'DELETE FROM write_guard'));
+ try{await db.batch(ops)}catch(e){if(/CHECK constraint|write_guard/i.test(String(e)))fail('This review link is invalid or already used.',410);throw e}
  return {ok:true};
 }
 async function adminMessages(db,section,url){
@@ -171,7 +195,7 @@ async function adminMessages(db,section,url){
  if(q){where+=' AND instr(lower(data),?)>0';args.push(q)}
  if(/^[1-5]$/.test(rating||'')){where+=" AND json_extract(data,'$.rating')=?";args.push(Number(rating))}
  const rows=(await sql(db,'SELECT data FROM records WHERE '+where+' ORDER BY rowid DESC LIMIT 51 OFFSET ?',...args,offset).all()).results;
- return {items:rows.slice(0,50).map(r=>JSON.parse(r.data)),next:rows.length>50?offset+50:null};
+ return {items:rows.slice(0,50).map(r=>{const {phone,...review}=JSON.parse(r.data);return review}),next:rows.length>50?offset+50:null};
 }
 export async function handle(req,env){
  try{
@@ -183,7 +207,7 @@ export async function handle(req,env){
   if(media&&method==='GET'){
    const row=await sql(db,'SELECT type,bytes FROM media WHERE id=?',media[1]).first();
    if(!row)fail('Image not found',404);
-   return new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':row.type,'Cache-Control':'public, max-age=31536000, immutable','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"}});
+   return new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':row.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"}});
   }
   if(path==='/api/store'&&method==='GET'){return json(publicStore((await snapshot(db,false)).state))}
   if(path==='/api/login'&&method==='POST'){
@@ -225,16 +249,28 @@ export async function handle(req,env){
   // Former delivery-review endpoints are retired. Old records stay private.
   if(path==='/api/reviews/open'||path==='/api/reviews/submit')fail('Order review links have been retired. Ask GPSTORE for a product review link.',410);
   const reviewRoute=path.match(/^\/api\/product-reviews\/([\w-]+)$/);
-  if(reviewRoute&&(method==='GET'||method==='POST')){
-   const p=await visibleProduct(db,reviewRoute[1]);
-   if(method==='GET')return json(await readProductReviews(db,p,url));
-   await rateLimit(db,req,'product-review-submit',12,600);
-   return json(await saveProductReview(db,p,await readBody(req)),201);
+  if(reviewRoute){
+   if(method!=='GET')fail('Use the private product review link shared by GPSTORE.',403);
+   return json(await readProductReviews(db,await visibleProduct(db,reviewRoute[1]),url));
+  }
+  if((path==='/api/review-link/open'||path==='/api/review-link/submit')&&method==='POST'){
+   await rateLimit(db,req,path.endsWith('/open')?'review-link-open':'review-link-submit',path.endsWith('/open')?80:12,600);
+   const body=await readBody(req),invite=await reviewInvite(db,body);
+   if(path.endsWith('/open'))return json({product:{id:invite.product.id,name:invite.product.name,image:invite.product.images?.[0]||''}});
+   return json(await saveProductReview(db,invite,body),201);
   }
   if(path==='/api/feedback'||path==='/api/admin/feedback'||path.startsWith('/api/admin/feedback/'))fail('Store feedback has been removed.',410);
   const u=await sessionUser(db,req,env);
   if(!u)fail('Admin sign-in required',401);
   if(path==='/api/me'&&method==='GET')return json({user:safeUser(u)});
+  const issue=path.match(/^\/api\/admin\/products\/([\w-]+)\/review-invite$/);
+  if(issue&&method==='POST'){
+   const p=await visibleProduct(db,issue[1]),token=hex(crypto.getRandomValues(new Uint8Array(32))),id=await digest(token),expires=Date.now()+30*86400000;
+   await db.batch([sql(db,"DELETE FROM records WHERE section='review_invites' AND json_extract(data,'$.expires')<?",Date.now()),sql(db,"INSERT INTO records(section,id,data) VALUES('review_invites',?,?)",id,JSON.stringify({productId:p.id,expires}))]);
+   return json({token,expires},201);
+  }
+  const removeMedia=path.match(/^\/api\/admin\/media\/([a-f0-9]{64})$/);
+  if(removeMedia&&method==='DELETE'){await unreferencedMedia(db,[removeMedia[1]]).run();return json({ok:true})}
   if(method==='GET'&&path==='/api/admin/product-reviews')return json(await adminMessages(db,productReviewSection,url));
   const moderation=path.match(/^\/api\/admin\/(product-reviews)\/([a-f0-9-]{36,64})$/i);
   if(moderation){
@@ -245,8 +281,10 @@ export async function handle(req,env){
     if(!r.meta?.changes)fail('Review not found',404);return json({ok:true});
    }
    if(method==='DELETE'){
-    const r=await sql(db,'DELETE FROM records WHERE section=? AND id=?',section,id).run();
-    if(!r.meta?.changes)fail('Message not found',404);return json({ok:true});
+    const row=await sql(db,'SELECT data FROM records WHERE section=? AND id=?',section,id).first();
+    if(!row)fail('Review not found',404);
+    await db.batch([sql(db,'DELETE FROM records WHERE section=? AND id=?',section,id),unreferencedMedia(db,mediaIds(JSON.parse(row.data)))]);
+    return json({ok:true});
    }
    fail('Method not allowed',405);
   }
@@ -257,9 +295,9 @@ export async function handle(req,env){
    if(!bytes.length||bytes.length>500000)fail('Compressed image must be under 500 KB');
    const sig=String.fromCharCode(...bytes.slice(0,12));
    if(m[2]==='png'&&!(sig.startsWith('\x89PNG\r\n\x1a\n'))||m[2]==='jpeg'&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)||m[2]==='webp'&&!(sig.startsWith('RIFF')&&sig.slice(8,12)==='WEBP'))fail('Image type does not match file content');
-   if(b.purpose==='product'&&!isProductImage(bytes,m[1]))fail('Product images must be exactly 600 × 1000 px');
-   const id=await digest(bytes);
-   await sql(db,'INSERT OR IGNORE INTO media(id,type,bytes) VALUES(?,?,?)',id,m[1],bytes.buffer).run();
+   if(b.purpose==='product'&&!isProductImage(bytes,m[1]))fail('Product images must be exactly 1000 × 750 px');
+   const id=hex(crypto.getRandomValues(new Uint8Array(32)));
+   await sql(db,'INSERT INTO media(id,type,bytes) VALUES(?,?,?)',id,m[1],bytes.buffer).run();
    return json({url:'/api/media/'+id});
   }
   const {state,version}=await snapshot(db,true);
@@ -306,6 +344,7 @@ export async function handle(req,env){
      if(c==='products')validateProductImages(b);
      const item=validate(after,c,b,id);
      if(c==='products')await validateNewProductPhotos(db,item,current);
+     if(c==='categories'&&item.image!==current?.image&&item.image)await validateNewProductPhotos(db,{images:[item.image],variants:[]},{images:[],variants:[]});
      if(c==='products'&&current){const open=after.orders.filter(o=>['pending','confirmed','shipped'].includes(o.status)).flatMap(o=>o.lines).filter(l=>l.productId===id);if(open.some(l=>l.variantId?!item.variants.some(v=>v.id===l.variantId):item.type!=='simple'))fail('Resolve open enquiries before removing their product options');}
      if(id)after[c][after[c].findIndex(x=>x.id===id)]=item;else after[c].push(item);
      if(c==='products')after.offers=after.offers.filter(o=>o.productId!==item.id||!o.variantId||item.variants.some(v=>v.id===o.variantId));
