@@ -124,8 +124,8 @@ async function validateNewProductPhotos(db,item,current){
   if(rows.length!==group.length||rows.some(row=>!isProductImage(new Uint8Array(row.bytes),row.type)))fail('Every new product and variant image must be exactly 600 × 1000 px');
  }
 }
-// Product reviews and store feedback use independent record sections, not orders.
-const productReviewSection='product_reviews', feedbackSection='store_feedback';
+// Product reviews use their own records section, not orders.
+const productReviewSection='product_reviews';
 function customerMessage(b){
  const name=typeof b.name==='string'?b.name.trim():'';
  const phone=typeof b.phone==='string'?b.phone.replace(/[\s()-]/g,''):'';
@@ -134,7 +134,7 @@ function customerMessage(b){
  if(!name||name.length>100)fail('Enter your name (up to 100 characters)');
  if(!/^(?:\+91)?[6-9]\d{9}$/.test(phone))fail('Enter a valid Indian mobile number');
  if(!Number.isInteger(rating)||rating<1||rating>5)fail('Choose a rating from 1 to 5 stars');
- if(!description||description.length>1000)fail('Enter feedback of 1–1000 characters');
+ if(!description||description.length>1000)fail('Enter a review of 1–1000 characters');
  return {name,phone:phone.replace(/^\+91/,''),rating,description};
 }
 async function visibleProduct(db,id){
@@ -162,17 +162,6 @@ async function saveProductReview(db,p,b){
   const row=await sql(db,'SELECT data FROM records WHERE section=? AND id=?',productReviewSection,id).first();
   const old=row&&JSON.parse(row.data);
   if(!old||old.name!==item.name||old.rating!==item.rating||old.description!==item.description)fail('A review has already been submitted for this product using this number.',409);
- }
- return {ok:true};
-}
-async function saveFeedback(db,b){
- const message=customerMessage(b);
- if(!/^[a-f0-9-]{36}$/i.test(b.requestId||''))fail('Invalid feedback reference');
- const item={id:b.requestId,...message,createdAt:new Date().toISOString()};
- const result=await sql(db,'INSERT OR IGNORE INTO records(section,id,data) VALUES(?,?,?)',feedbackSection,item.id,JSON.stringify(item)).run();
- if(!result.meta?.changes){
-  const row=await sql(db,'SELECT data FROM records WHERE section=? AND id=?',feedbackSection,item.id).first(),old=row&&JSON.parse(row.data);
-  if(!old||Object.keys(message).some(k=>old[k]!==message[k]))fail('Feedback reference already used',409);
  }
  return {ok:true};
 }
@@ -242,17 +231,14 @@ export async function handle(req,env){
    await rateLimit(db,req,'product-review-submit',12,600);
    return json(await saveProductReview(db,p,await readBody(req)),201);
   }
-  if(path==='/api/feedback'&&method==='POST'){
-   await rateLimit(db,req,'store-feedback',10,600);
-   return json(await saveFeedback(db,await readBody(req)),201);
-  }
+  if(path==='/api/feedback'||path==='/api/admin/feedback'||path.startsWith('/api/admin/feedback/'))fail('Store feedback has been removed.',410);
   const u=await sessionUser(db,req,env);
   if(!u)fail('Admin sign-in required',401);
   if(path==='/api/me'&&method==='GET')return json({user:safeUser(u)});
-  if(method==='GET'&&(path==='/api/admin/product-reviews'||path==='/api/admin/feedback'))return json(await adminMessages(db,path.endsWith('feedback')?feedbackSection:productReviewSection,url));
-  const moderation=path.match(/^\/api\/admin\/(product-reviews|feedback)\/([a-f0-9-]{36,64})$/i);
+  if(method==='GET'&&path==='/api/admin/product-reviews')return json(await adminMessages(db,productReviewSection,url));
+  const moderation=path.match(/^\/api\/admin\/(product-reviews)\/([a-f0-9-]{36,64})$/i);
   if(moderation){
-   const section=moderation[1]==='feedback'?feedbackSection:productReviewSection,id=moderation[2];
+   const section=productReviewSection,id=moderation[2];
    if(method==='PATCH'&&section===productReviewSection){
     const body=await readBody(req);if(typeof body.hidden!=='boolean')fail('Invalid review visibility');
     const r=await sql(db,"UPDATE records SET data=json_set(data,'$.hidden',json(?)) WHERE section=? AND id=?",JSON.stringify(body.hidden),section,id).run();
