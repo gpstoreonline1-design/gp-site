@@ -211,11 +211,11 @@ body[data-page] footer{color:#fff}
 .founders-social svg{width:21px;height:21px;flex:none}
 .founders-social .whatsapp-link svg{color:#158546}
 .founders-social .instagram-link svg{color:#b62b6b}
-/* Compact delivery timeline directly below the purchase actions. */
-.delivery-section{min-width:0;margin:20px 0 0;padding:16px 14px 8px;border:1px solid #e8e8e8;border-radius:12px;background:#fff}
-.detail-copy .delivery-section h2{font-size:clamp(16px,2vw,19px);line-height:1.3;letter-spacing:-.025em;margin:0 0 12px}
-.delivery-section img{display:block;width:100%;height:auto;max-width:420px;margin-inline:auto}
-@media(max-width:420px){.delivery-section{margin-top:16px;padding:14px 5px 6px}.detail-copy .delivery-section h2{margin:0 8px 8px}}
+/* Simple compact delivery timeline immediately below the purchase buttons. */
+.delivery-section{min-width:0;margin:16px 0 0;padding:0;border:0;background:transparent}
+.detail-copy .delivery-section h2{font-size:16px;line-height:1.35;letter-spacing:-.02em;margin:0 0 7px}
+.delivery-section img{display:block;width:100%;height:auto;max-width:340px;margin:0}
+@media(max-width:420px){.delivery-section{margin-top:14px}.detail-copy .delivery-section h2{font-size:15px}}
 .video-section{margin:32px 0;border-top:1px solid #e5e5e5;padding:25px 0}
 .video-section h2{font-size:clamp(20px,3vw,27px);margin:0 0 18px}
 .product-video{aspect-ratio:16/9;max-width:800px;background:#111;border-radius:12px;overflow:hidden}

@@ -14,7 +14,26 @@ const owner=env=>({id:'owner',name:'Store administrator',username:env.ADMIN_USER
 const tokenFrom=req=>req.headers.get('Cookie')?.match(/(?:^|;\s*)gp_admin=([a-f0-9]{64})(?:;|$)/)?.[1]||'';
 const statusTransitions={pending:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['delivered','cancelled'],delivered:[],cancelled:[]};
 const whatsapp='919400649499';
+// One-time additive repair for stores that did not run migration 0003.
+// The durable marker prevents a deliberately deleted Equipment category from reappearing.
+async function ensureEquipment(db){
+ const marker='equipment-v1';
+ if(await sql(db,"SELECT id FROM records WHERE section='_setup' AND id=?",marker).first())return;
+ const category={id:'equipment',name:'Equipment',image:'assets/category-equipment.webp',description:'',active:true,sort:4};
+ const trending={id:'trending',name:'Trending Products',image:'assets/category-1.webp',description:'',active:true,sort:0};
+ const absent="NOT EXISTS (SELECT 1 FROM records WHERE section='_setup' AND id=?)";
+ await db.batch([
+  sql(db,"INSERT OR IGNORE INTO records(section,id,data) SELECT 'categories',?,? WHERE "+absent,category.id,JSON.stringify(category),marker),
+  sql(db,"INSERT OR IGNORE INTO records(section,id,data) SELECT 'categories',?,? WHERE "+absent,trending.id,JSON.stringify(trending),marker),
+  sql(db,"UPDATE records SET data=json_set(data,'$.active',json('true')) WHERE section='categories' AND id='equipment' AND json_extract(data,'$.active')=0 AND "+absent,marker),
+  sql(db,"UPDATE records SET data=json_set(data,'$.image','assets/category-0.webp') WHERE section='categories' AND id='gadgets' AND EXISTS (SELECT 1 FROM records t WHERE t.section='categories' AND t.id='trending' AND json_extract(t.data,'$.image')='assets/category-0.webp') AND "+absent,marker),
+  sql(db,"UPDATE records SET data=json_set(data,'$.image','assets/category-1.webp') WHERE section='categories' AND id='trending' AND json_extract(data,'$.image')='assets/category-0.webp' AND "+absent,marker),
+  sql(db,"UPDATE revision SET version=version+1 WHERE id=1 AND "+absent,marker),
+  sql(db,"INSERT OR IGNORE INTO records(section,id,data) VALUES('_setup',?,'{}')",marker)
+ ]);
+}
 async function snapshot(db,all=true,orderId=null){
+ await ensureEquipment(db);
  const list=all?sections:publicSections;
  const [rev,rows]=await db.batch([sql(db,'SELECT version FROM revision WHERE id=1'),sql(db,'SELECT section,data FROM records WHERE section IN ('+list.map(()=>'?').join(',')+')'+(orderId?' OR (section=\'orders\' AND id=?)':'')+' ORDER BY rowid',...list,...(orderId?[orderId]:[]))]);
  if(!rev.results[0])fail('Database setup incomplete',503);
@@ -72,6 +91,11 @@ function whatsappLink(o){
  const message=['GPSTORE order enquiry', 'Reference: '+o.reference, '', ...o.lines.map((l,i)=>(i+1)+'. '+l.name+(l.option?' ('+l.option+')':'')+' × '+l.qty+' — '+fmt(l.subtotal)),'','Subtotal: '+fmt(o.total),'Shipping / final total: to be confirmed by GPSTORE.','','Name: '+c.name,'Phone: '+c.phone,'Address: '+c.address+', '+c.city+', '+c.state+' - '+c.pin,...(c.note?['Note: '+c.note]:[])].join('\n');
  return 'https://wa.me/'+whatsapp+'?text='+encodeURIComponent(message);
 }
+function shippingDetails(b){
+ const recipient={name:needed(b.name,120),phone:String(b.phone||'').replace(/[\s()-]/g,''),address:needed(b.address,500),city:needed(b.city,100),state:needed(b.state,100),pin:needed(b.pin,6)};
+ if(!/^(?:\+91)?[6-9]\d{9}$/.test(recipient.phone)||!/^\d{6}$/.test(String(b.pin||'')))fail('Enter a valid Indian mobile number and six-digit PIN');
+ return recipient;
+}
 function validateProductImages(b){if(!Array.isArray(b.images)||b.images.length>12||!Array.isArray(b.variants)||b.variants.length>250||!Array.isArray(b.policyIds))fail('Invalid product data');}
 export async function handle(req,env){
  try{
@@ -112,8 +136,7 @@ export async function handle(req,env){
    await rateLimit(db,req,'enquiry',20,600);
    const b=await readBody(req);
    if(!/^[a-f0-9-]{36}$/i.test(b.requestId||''))fail('Invalid request reference');
-   const customer={name:needed(b.name,120),phone:String(b.phone||'').replace(/[\s()-]/g,''),address:needed(b.address,500),city:needed(b.city,100),state:needed(b.state,100),pin:needed(b.pin,6),note:textValue(b.note,300)};
-   if(!/^(?:\+91)?[6-9]\d{9}$/.test(customer.phone)||!/^\d{6}$/.test(String(b.pin||'')))fail('Enter a valid Indian mobile number and six-digit PIN');
+   const customer={...shippingDetails(b),note:textValue(b.note,300)};
    if(!Array.isArray(b.lines)||b.lines.length>25||b.lines.some(l=>!l||typeof l.productId!=='string'||typeof l.variantId!=='string'))fail('Select valid products (up to 25 items per enquiry)');
    const fingerprint=await digest(JSON.stringify({customer,lines:b.lines,expectedTotal:b.expectedTotal}));
    for(let attempt=0;attempt<3;attempt++){
@@ -162,6 +185,10 @@ export async function handle(req,env){
     if(typeof b.active==='boolean')x.active=b.active;
     if(b.password){const password=String(b.password);if(password.length<12||password.length>256)fail('Use a 12–256 character password');x.salt=newId();x.passwordHash=await passwordHash(password,x.salt)}
     invalidate=x.id;
+   }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/slip$/))&&method==='PATCH'){
+    roles(['admin','management']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
+    o.shipping=shippingDetails(b);o.shippingUpdatedAt=new Date().toISOString();
+    result={id:o.id,shipping:o.shipping,shippingUpdatedAt:o.shippingUpdatedAt};
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='DELETE'){
     roles(['admin']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');after.orders=after.orders.filter(x=>x.id!==o.id);
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='PATCH'){
