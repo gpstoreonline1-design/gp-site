@@ -55,8 +55,8 @@ body:not([data-page="home"]) .tools button:hover,body:not([data-page="home"]) .t
 
 #searchResults{margin-top:26px}
 .products{grid-template-columns:repeat(5,minmax(0,1fr));gap:32px 16px}
-.product-image{aspect-ratio:4/3;display:block;overflow:hidden;border-radius:12px;background:#e8e5e1}
-.product-photo{display:block;width:100%;aspect-ratio:4/3;background-size:500% 200%;background-position:var(--px) var(--py);background-repeat:no-repeat}
+.product-image{aspect-ratio:3/4;display:block;overflow:hidden;border-radius:12px;background:#e8e5e1}
+.product-photo{display:block;width:100%;aspect-ratio:3/4;background-size:500% 200%;background-position:var(--px) var(--py);background-repeat:no-repeat}
 
 
 
@@ -137,7 +137,7 @@ body[data-page] .tool-link{color:#171717}
 .slider-dots button.active{background:#f10306;width:23px;border-radius:10px}
 .home-shop{padding-top:25px;padding-bottom:65px}
 .category-image{object-fit:cover;height:auto;width:100%;background:none}
-.product-image{aspect-ratio:4/3;display:block}
+.product-image{aspect-ratio:3/4;display:block}
 .product-image img{width:100%;height:100%;object-fit:cover;display:block}
 .product .add{display:grid;place-items:center}
 
@@ -333,15 +333,15 @@ body[data-page] #siteHeader{min-height:84px}
 .footer-sponsor a img{width:36px;height:36px;object-fit:contain;background:transparent;border-radius:4px}
 
 /* Uniform product photo frames, including legacy images. Never crop an item. */
-:root{--gp-product-ratio:4/3;--gp-product-photo-bg:#fff}
+:root{--gp-product-ratio:3/4;--gp-product-photo-bg:#fff}
 .product-image{width:100%;aspect-ratio:var(--gp-product-ratio);overflow:hidden;background:var(--gp-product-photo-bg);border:0}
 .product-image img{display:block;width:100%;height:100%;object-fit:contain;object-position:center}
 .product-name h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:2.5em;max-height:2.5em}
 .detail-photo{width:100%;aspect-ratio:var(--gp-product-ratio);margin-inline:auto;background:var(--gp-product-photo-bg);border:0;border-radius:0}
 .detail-photo img{display:block;width:100%;height:100%;max-height:none;object-fit:contain;object-position:center}
-.thumbs button{width:80px;height:60px;background:var(--gp-product-photo-bg);border:0}
+.thumbs button{width:60px;height:80px;background:var(--gp-product-photo-bg);border:0}
 .thumbs button img{display:block;width:100%;height:100%;object-fit:contain;object-position:center}
-.bag-product img,.order-img{width:80px;height:60px;flex-shrink:0;object-fit:contain;object-position:center;background:var(--gp-product-photo-bg);border:0}
+.bag-product img,.order-img{width:60px;height:80px;flex-shrink:0;object-fit:contain;object-position:center;background:var(--gp-product-photo-bg);border:0}
 
 
 /* Product reviews */
@@ -386,8 +386,25 @@ body[data-page] #siteHeader .header-search-toggle:focus-visible{outline:2px soli
 .header-search-toggle svg{width:22px;height:22px;flex:none}
 @media(max-width:450px){body[data-page] #siteHeader .tools{gap:4px;align-items:center}body[data-page] #siteHeader .header-search-toggle{flex-basis:36px;width:36px;min-width:36px;padding:6px}body[data-page] #siteHeader .bag-tool{padding:0 4px}.store-search{padding-top:2px}}
 
-/* Borderless 4:3 storefront image frames */
-.category-image,.category-placeholder,.category-skeleton{aspect-ratio:4/3;object-fit:contain;background:#fff;border:0}
+/* Restore the original square red photographic category cards.
+   The image frame is distinct from the portrait product-photo frame. */
+.category{min-width:0}
+.category-media{display:block;width:100%;aspect-ratio:1;flex:none;overflow:hidden;background:#ed0505}
+.category-media .category-image{display:block;width:100%;height:100%;aspect-ratio:auto;object-fit:contain;object-position:center;background:transparent;border:0}
+.category-media .category-placeholder{display:grid;place-items:center;background:#fff0f0}
+.category-skeleton{aspect-ratio:1/1.2}
+.category-label>span:first-child{min-width:0;overflow-wrap:anywhere}
+
+/* Full-width catalogue, keeping the original responsive card grid. */
+body[data-page="catalog"] .inner-page,body[data-page="category"] .inner-page,body[data-page="offers"] .inner-page,.home-shop{max-width:none;width:100%;padding-inline:clamp(12px,3vw,32px)}
+body[data-page="product"] .inner-page{max-width:none;width:100%;padding-inline:clamp(12px,3vw,32px)}
+.detail-layout{max-width:none}
+.product-image,.detail-photo{min-width:0;border:0}
+.product-image{border-radius:0}
+@media(max-width:800px){
+ body[data-page="product"] .inner-page{--photo-gutter:clamp(12px,3vw,32px);padding-inline:var(--photo-gutter)}
+ .detail-layout .detail-photo{width:calc(100% + 2 * var(--photo-gutter));max-width:none;margin-inline:calc(-1 * var(--photo-gutter))}
+}
 .public-review-photo{display:block;max-width:360px;margin-top:12px}
 .public-review-photo img{display:block;width:100%;aspect-ratio:4/3;height:auto;object-fit:contain;border:0;background:#fff;border-radius:7px}
 .product-reviews[hidden]{display:none!important}

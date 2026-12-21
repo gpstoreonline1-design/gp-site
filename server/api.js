@@ -1,4 +1,4 @@
-import {isProductImage} from './product-images.js';
+import {isProductImage,isReviewImage} from './product-images.js';
 import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale,demoAssets,demoNames,isDemoProduct} from './logic.js';
 
 const sections=['categories','products','policies','banners','offers','orders'];
@@ -128,11 +128,11 @@ async function validateNewProductPhotos(db,item,current){
  const urls=p=>[...(p?.images||[]),...(p?.variants||[]).map(v=>v.image)].filter(Boolean);
  const existing=new Set(urls(current));
  const added=[...new Set(urls(item))].filter(url=>!existing.has(url));
- const ids=added.map(url=>{const m=url.match(/^\/api\/media\/([a-f0-9]{64})$/);if(!m)fail('Upload images at exactly 1000 × 750 px');return m[1]});
+ const ids=added.map(url=>{const m=url.match(/^\/api\/media\/([a-f0-9]{64})$/);if(!m)fail('Upload images at exactly 750 × 1000 px');return m[1]});
  for(let i=0;i<ids.length;i+=16){
   const group=ids.slice(i,i+16);
   const rows=(await sql(db,'SELECT id,type,substr(bytes,1,65536) AS bytes FROM media WHERE id IN ('+group.map(()=>'?').join(',')+')',...group).all()).results;
-  if(rows.length!==group.length||rows.some(row=>!isProductImage(new Uint8Array(row.bytes),row.type)))fail('Every new product, variant and category image must be exactly 1000 × 750 px');
+  if(rows.length!==group.length||rows.some(row=>!isProductImage(new Uint8Array(row.bytes),row.type)))fail('Every new product and variant image must be exactly 750 × 1000 px');
  }
 }
 // Product reviews use their own records section, not orders.
@@ -176,7 +176,7 @@ async function reviewPhoto(data){
  const m=String(data).match(/^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
  if(!m)fail('Choose a PNG, JPEG or WebP review photo');
  let bytes;try{bytes=Uint8Array.from(atob(m[3]),c=>c.charCodeAt(0))}catch{fail('Invalid image')}
- if(!bytes.length||bytes.length>500000||!isProductImage(bytes,m[1]))fail('Review images must be 1000 × 750 px and under 500 KB');
+ if(!bytes.length||bytes.length>500000||!isReviewImage(bytes,m[1]))fail('Review images must be 1000 × 750 px and under 500 KB');
  return {id:hex(crypto.getRandomValues(new Uint8Array(32))),type:m[1],bytes};
 }
 async function saveProductReview(db,invite,b){
@@ -295,7 +295,7 @@ export async function handle(req,env){
    if(!bytes.length||bytes.length>500000)fail('Compressed image must be under 500 KB');
    const sig=String.fromCharCode(...bytes.slice(0,12));
    if(m[2]==='png'&&!(sig.startsWith('\x89PNG\r\n\x1a\n'))||m[2]==='jpeg'&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)||m[2]==='webp'&&!(sig.startsWith('RIFF')&&sig.slice(8,12)==='WEBP'))fail('Image type does not match file content');
-   if(b.purpose==='product'&&!isProductImage(bytes,m[1]))fail('Product images must be exactly 1000 × 750 px');
+   if(b.purpose==='product'&&!isProductImage(bytes,m[1]))fail('Product images must be exactly 750 × 1000 px');
    const id=hex(crypto.getRandomValues(new Uint8Array(32)));
    await sql(db,'INSERT INTO media(id,type,bytes) VALUES(?,?,?)',id,m[1],bytes.buffer).run();
    return json({url:'/api/media/'+id});
@@ -344,7 +344,6 @@ export async function handle(req,env){
      if(c==='products')validateProductImages(b);
      const item=validate(after,c,b,id);
      if(c==='products')await validateNewProductPhotos(db,item,current);
-     if(c==='categories'&&item.image!==current?.image&&item.image)await validateNewProductPhotos(db,{images:[item.image],variants:[]},{images:[],variants:[]});
      if(c==='products'&&current){const open=after.orders.filter(o=>['pending','confirmed','shipped'].includes(o.status)).flatMap(o=>o.lines).filter(l=>l.productId===id);if(open.some(l=>l.variantId?!item.variants.some(v=>v.id===l.variantId):item.type!=='simple'))fail('Resolve open enquiries before removing their product options');}
      if(id)after[c][after[c].findIndex(x=>x.id===id)]=item;else after[c].push(item);
      if(c==='products')after.offers=after.offers.filter(o=>o.productId!==item.id||!o.variantId||item.variants.some(v=>v.id===o.variantId));

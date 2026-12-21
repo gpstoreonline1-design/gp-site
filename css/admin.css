@@ -66,6 +66,6 @@
 
 /* Match actual catalog product image aspect ratio in upload previews. */
 .product-image-rule{margin:3px 0 12px}
-.upload-card img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;object-position:center;background:#fff;border:0}
+.upload-card img{display:block;width:100%;height:auto;aspect-ratio:3/4;object-fit:contain;object-position:center;background:#fff;border:0}
 
 .admin-review-photo{display:block;width:min(100%,320px);aspect-ratio:4/3;object-fit:contain;background:#fff;border-radius:8px;margin:12px 0}

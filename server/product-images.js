@@ -1,6 +1,6 @@
 // Read raster dimensions from the encoded file header. Browser uploads are
 // canvas-encoded; PNG/JPEG support also covers browsers without WebP encoding.
-export const PRODUCT_WIDTH=1000, PRODUCT_HEIGHT=750;
+export const PRODUCT_WIDTH=750, PRODUCT_HEIGHT=1000;
 export function imageDimensions(bytes,mime){
  const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
  const d=new DataView(b.buffer,b.byteOffset,b.byteLength);
@@ -30,4 +30,9 @@ export function imageDimensions(bytes,mime){
 export function isProductImage(bytes,mime){
  const size=imageDimensions(bytes,mime);
  return !!size&&size[0]===PRODUCT_WIDTH&&size[1]===PRODUCT_HEIGHT;
+}
+
+export function isReviewImage(bytes,mime){
+ const size=imageDimensions(bytes,mime);
+ return !!size&&size[0]===1000&&size[1]===750;
 }
