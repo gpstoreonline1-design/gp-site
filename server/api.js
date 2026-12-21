@@ -1,4 +1,4 @@
-import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale} from './logic.js';
+import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale,demoAssets} from './logic.js';
 
 const sections=['categories','products','policies','banners','offers','orders','sales','employees'];
 const publicSections=sections.filter(s=>!['orders','sales','employees'].includes(s));
@@ -18,7 +18,6 @@ const whatsapp='919400649499';
 // The durable marker prevents a deliberately deleted Equipment category from reappearing.
 async function ensureEquipment(db){
  const marker='equipment-v1';
- if(await sql(db,"SELECT id FROM records WHERE section='_setup' AND id=?",marker).first())return;
  const category={id:'equipment',name:'Equipment',image:'assets/category-equipment.webp',description:'',active:true,sort:4};
  const trending={id:'trending',name:'Trending Products',image:'assets/category-1.webp',description:'',active:true,sort:0};
  const absent="NOT EXISTS (SELECT 1 FROM records WHERE section='_setup' AND id=?)";
@@ -32,8 +31,25 @@ async function ensureEquipment(db){
   sql(db,"INSERT OR IGNORE INTO records(section,id,data) VALUES('_setup',?,'{}')",marker)
  ]);
 }
+// Clean up only the original marked demo products. Preserve active enquiries,
+ // actual products, customer details, and any product that was repurposed with a real photo.
+async function removeOriginalDemoProducts(db){
+ const marker='demo-cleanup-v1',assets=JSON.stringify(demoAssets);
+ const absent="NOT EXISTS (SELECT 1 FROM records WHERE section='_setup' AND id=?)";
+ const eligible="p.section='products' AND EXISTS (SELECT 1 FROM json_each(?) d WHERE d.key=p.id AND d.value=json_extract(p.data,'$.images[0]')) AND EXISTS (SELECT 1 FROM json_each(p.data,'$.policyIds') WHERE value='demo-policy') AND NOT EXISTS (SELECT 1 FROM records o,json_each(o.data,'$.lines') l WHERE o.section='orders' AND json_extract(o.data,'$.status') IN ('pending','confirmed','shipped') AND json_extract(l.value,'$.productId')=p.id)";
+ await db.batch([
+  sql(db,"DELETE FROM records WHERE section='offers' AND json_extract(data,'$.productId') IN (SELECT p.id FROM records p WHERE "+eligible+") AND "+absent,assets,marker),
+  sql(db,"DELETE FROM records AS p WHERE "+eligible+" AND "+absent,assets,marker),
+  sql(db,"DELETE FROM records WHERE section='policies' AND id='demo-policy' AND NOT EXISTS (SELECT 1 FROM records p,json_each(p.data,'$.policyIds') WHERE p.section='products' AND value='demo-policy') AND "+absent,marker),
+  sql(db,"DELETE FROM records WHERE section='banners' AND coalesce(json_extract(data,'$.link'),'')='' AND ((id='opening' AND json_extract(data,'$.image')='assets/banner-opening.webp' AND json_extract(data,'$.alt')='Online ordering coming soon') OR (id='progress' AND json_extract(data,'$.image')='assets/banner-progress.webp' AND json_extract(data,'$.alt')='Work in progress')) AND "+absent,marker),
+  sql(db,"UPDATE revision SET version=version+1 WHERE id=1 AND "+absent,marker),
+  sql(db,"INSERT OR IGNORE INTO records(section,id,data) VALUES('_setup',?,'{}')",marker)
+ ]);
+}
 async function snapshot(db,all=true,orderId=null){
- await ensureEquipment(db);
+ const setup=await sql(db,"SELECT id FROM records WHERE section='_setup' AND id IN ('equipment-v1','demo-cleanup-v1')").all();
+ if(!setup.results.some(r=>r.id==='equipment-v1'))await ensureEquipment(db);
+ if(!setup.results.some(r=>r.id==='demo-cleanup-v1'))await removeOriginalDemoProducts(db);
  const list=all?sections:publicSections;
  const [rev,rows]=await db.batch([sql(db,'SELECT version FROM revision WHERE id=1'),sql(db,'SELECT section,data FROM records WHERE section IN ('+list.map(()=>'?').join(',')+')'+(orderId?' OR (section=\'orders\' AND id=?)':'')+' ORDER BY rowid',...list,...(orderId?[orderId]:[]))]);
  if(!rev.results[0])fail('Database setup incomplete',503);
@@ -187,8 +203,13 @@ export async function handle(req,env){
     invalidate=x.id;
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/slip$/))&&method==='PATCH'){
     roles(['admin','management']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
-    o.shipping=shippingDetails(b);o.shippingUpdatedAt=new Date().toISOString();
-    result={id:o.id,shipping:o.shipping,shippingUpdatedAt:o.shippingUpdatedAt};
+    o.shipping=shippingDetails(b);
+    if(b.slipAmount!==undefined){
+     if(!['number','string'].includes(typeof b.slipAmount)||String(b.slipAmount).trim()==='')fail('Enter a valid slip amount');
+     o.slipAmount=amount(b.slipAmount);
+    }
+    o.shippingUpdatedAt=new Date().toISOString();
+    result={id:o.id,shipping:o.shipping,shippingUpdatedAt:o.shippingUpdatedAt,slipAmount:o.slipAmount??o.total};
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='DELETE'){
     roles(['admin']);const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');after.orders=after.orders.filter(x=>x.id!==o.id);
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='PATCH'){

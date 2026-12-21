@@ -1,10 +1,33 @@
-// Publish the storefront only; Functions and the D1 migration stay outside dist.
-import {cpSync,copyFileSync,mkdirSync,rmSync} from 'node:fs';
+// Publish the storefront only. Fingerprint browser scripts, styles, and bundled images.
+import {cpSync,copyFileSync,mkdirSync,rmSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {resolve} from 'node:path';
+import {resolve,extname,basename} from 'node:path';
+import {createHash} from 'node:crypto';
 const root=fileURLToPath(new URL('../',import.meta.url)),out=resolve(root,'dist');
 rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
-for(const page of ['index','catalog','category','product','cart','order','offers','admin'])copyFileSync(resolve(root,page+'.html'),resolve(out,page+'.html'));
 for(const folder of ['assets','css','js'])cpSync(resolve(root,folder),resolve(out,folder),{recursive:true});
+const staticRoot=resolve(out,'_static');mkdirSync(resolve(staticRoot,'assets'),{recursive:true});
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex').slice(0,16);
+const assetMap=Object.create(null);
+for(const file of readdirSync(resolve(root,'assets'),{withFileTypes:true})){
+ if(!file.isFile())continue;
+ const bytes=readFileSync(resolve(root,'assets',file.name)),hashed=sha(bytes)+'-'+file.name;
+ writeFileSync(resolve(staticRoot,'assets',hashed),bytes);assetMap['assets/'+file.name]='/_static/assets/'+hashed;
+}
+const versions=new Map();
+function fingerprint(path){
+ if(versions.has(path))return versions.get(path);
+ let bytes=readFileSync(resolve(root,path));
+ if(path==='js/core.js')bytes=Buffer.concat([Buffer.from("'use strict';\nglobalThis.GP_ASSET_MAP=Object.freeze("+JSON.stringify(assetMap)+");\n"),bytes]);
+ const ext=extname(path),name=basename(path,ext)+'-'+sha(bytes)+ext;
+ writeFileSync(resolve(staticRoot,name),bytes);const url='/_static/'+name;versions.set(path,url);return url;
+}
+for(const page of ['index','catalog','category','product','cart','order','offers','admin']){
+ let html=readFileSync(resolve(root,page+'.html'),'utf8');
+ html=html.replace(/((?:src|href)=")((?:js|css)\/[\w./-]+\.(?:js|css))(")/g,(_,a,path,b)=>a+fingerprint(path)+b);
+ html=html.replace(/(src=")(assets\/[\w.-]+)(")/g,(_,a,path,b)=>a+(assetMap[path]||path)+b);
+ writeFileSync(resolve(out,page+'.html'),html);
+}
+// Keep stable original paths available for existing links and older open tabs.
 for(const name of ['_headers','_routes.json','robots.txt'])copyFileSync(resolve(root,'config',name),resolve(out,name));
-console.log('GPSTORE storefront built to dist/');
+console.log('GPSTORE storefront built with fingerprinted assets in dist/');

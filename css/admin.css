@@ -29,3 +29,7 @@
 #slipForm{scroll-margin-top:100px}
 #slipForm .actions{flex-wrap:wrap}
 @media(max-width:450px){.scan-order>div{flex-wrap:wrap}.scan-order button{width:100%}.slip-actions button{flex:1}}
+
+.slip-rate-preview{display:flex;gap:8px;align-items:center;align-self:end;min-height:44px;font-size:18px}
+.slip-old-rate{color:#777}
+.slip-new-rate{color:#ed0808}

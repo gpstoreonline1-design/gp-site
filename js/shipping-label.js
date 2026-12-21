@@ -6,6 +6,8 @@ const patterns='212222 222122 222221 121223 121322 131222 122213 122312 132212 2
 const clean=v=>String(v??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'');
 const xml=v=>clean(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const recipient=o=>o.shipping||o.customer||{};
+const slipAmount=o=>typeof o.slipAmount==='number'&&Number.isFinite(o.slipAmount)?o.slipAmount:Number(o.total)||0;
+const formatRate=n=>'₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2});
 function orderUrl(origin,reference){const u=new URL('/admin.html',origin);u.searchParams.set('order',reference);return u.href}
 function code128(value){
  const codes=Array.from(value,c=>c.charCodeAt(0)-32);
@@ -57,6 +59,10 @@ function labelSVG(order,origin,logo,measure=(t,f)=>Array.from(t).length*f*.58){
  const name=fit(c.name,690,205,57,28,true,measure),nameTop=395,addressTop=nameTop+name.lines.length*name.step+17;
  const address=fit([c.address,[c.city,c.pin].filter(Boolean).join(' – '),[c.state,'India'].filter(Boolean).join(', ')].filter(Boolean).join('\n'),690,1105-addressTop,43,22,false,measure);
  const qr=qrSVG(orderUrl(origin,ref),781,410,360),barcode=barcodeSVG(ref,45,1255,1110,235);
+ const original=Number(order.total)||0,final=slipAmount(order),changed=final!==original;
+ const rateSvg='<text x="961" y="871" text-anchor="middle" font-size="25" font-weight="700" fill="#555">ORDER AMOUNT</text>'+
+ (changed?'<text x="961" y="924" text-anchor="middle" font-size="36" fill="#777" text-decoration="line-through">'+xml(formatRate(original))+'</text>':'')+
+ '<text x="961" y="'+(changed?989:932)+'" text-anchor="middle" font-size="46" font-weight="700" fill="'+RED+'">'+xml(formatRate(final))+'</text>';
  const logoSvg=/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(logo||'')?'<image href="'+logo+'" x="70" y="55" width="545" height="198" preserveAspectRatio="xMidYMid meet"/>':'<text x="70" y="204" font-size="164" font-style="italic" font-weight="900" fill="#fff">GP</text>';
  return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" font-family="Arial,Helvetica,Noto Sans,sans-serif" fill="#161616">'+
  '<rect width="'+W+'" height="'+H+'" fill="#fff"/><rect x="18" y="18" width="1164" height="1764" rx="30" stroke="'+RED+'" stroke-width="10" fill="#fff"/>'+
@@ -65,7 +71,7 @@ function labelSVG(order,origin,logo,measure=(t,f)=>Array.from(t).length*f*.58){
  '<rect x="53" y="331" width="232" height="58" rx="12" fill="'+RED+'"/><text x="73" y="373" font-size="38" fill="#fff" font-weight="700">SHIP TO</text>'+
  textRows(name,53,nameTop,true)+textRows(address,53,addressTop,false)+
  '<path d="M760 401V788" stroke="#eee" stroke-width="4"/>'+qr+
- '<text x="961" y="804" text-anchor="middle" font-size="25" fill="#555">Scan for order details</text>'+
+ '<text x="961" y="804" text-anchor="middle" font-size="25" fill="#555">Scan for order details</text>'+rateSvg+
  '<path d="M23 1120H1177M23 1223H1177" stroke="'+RED+'" stroke-width="5"/>'+
  '<text x="56" y="1160" font-size="24" font-weight="700" fill="#666">PHONE</text><text x="56" y="1200" font-size="38" font-weight="700">'+xml(contact)+'</text>'+
  '<path d="M718 1138V1206" stroke="#e7e7e7" stroke-width="4"/><text x="754" y="1160" font-size="24" font-weight="700" fill="#666">PIN CODE</text><text x="754" y="1200" font-size="38" font-weight="700">'+xml(c.pin)+'</text>'+
@@ -90,7 +96,7 @@ async function pdfFromRGB(rgb,width=W,height=H){
  return new Blob(parts,{type:'application/pdf'});
 }
 let logoPromise;
-function brandLogo(){if(!logoPromise)logoPromise=fetch('assets/mark.png',{cache:'force-cache'}).then(r=>{if(!r.ok)throw Error('Logo unavailable');return r.blob()}).then(blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)})).catch(()=>'' );return logoPromise}
+function brandLogo(){if(!logoPromise)logoPromise=fetch(typeof imageUrl==='function'?imageUrl('assets/mark.png'):'assets/mark.png',{cache:'force-cache'}).then(r=>{if(!r.ok)throw Error('Logo unavailable');return r.blob()}).then(blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)})).catch(()=>'' );return logoPromise}
 async function downloadSlip(order){
  const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)throw Error('Your browser cannot generate the shipping label');
  const logo=await brandLogo(),measure=(text,font,bold)=>{ctx.font=(bold?'700 ':'400 ')+font+'px Arial, Helvetica, sans-serif';return ctx.measureText(text).width};
@@ -99,5 +105,5 @@ async function downloadSlip(order){
  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.drawImage(image,0,0,W,H);const rgba=ctx.getImageData(0,0,W,H).data,rgb=new Uint8Array(W*H*3);for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2]}
  const pdf=await pdfFromRGB(rgb),url=URL.createObjectURL(pdf),a=document.createElement('a');a.href=url;a.download='GPSTORE-'+order.reference+'-Shipping-Label.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-g.GPLabels={recipient,orderUrl,code128,qrSVG,barcodeSVG,labelSVG,pdfFromRGB,downloadSlip};
+g.GPLabels={recipient,slipAmount,orderUrl,code128,qrSVG,barcodeSVG,labelSVG,pdfFromRGB,downloadSlip};
 })(globalThis);
