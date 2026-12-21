@@ -1,6 +1,6 @@
 # GPSTORE — browser-only Cloudflare deployment
 
-The eight main HTML pages are at the project root. Shared CSS, JS, images, backend and database files are organized by folder. The supplied red GP brand banner, Instagram link, WhatsApp number and founder details are fixed in source code and are not editable from admin.
+The nine main HTML pages are at the project root. Shared CSS, JS, images, backend and database files are organized by folder. The supplied red GP brand banner, Instagram link, WhatsApp number and founder details are fixed in source code and are not editable from admin.
 
 ## Your existing Cloudflare database
 
@@ -46,6 +46,20 @@ Verify real product photos, prices, inventory, store policies, and privacy handl
 ## Installable GP Store
 The storefront includes an app manifest, GP logo and service worker. Install from the browser menu on supported devices. Store and admin data stay live; the service worker caches only versioned public static assets and never stores order or account data. Staff accounts and staff sales routes are disabled; legacy rows remain for historical preservation. The demo cleanup runs automatically against the configured database, and demos tied to open enquiries are hidden without erasing customer records.
 
-## Post-delivery customer reviews
+## Product reviews and store feedback
 
-Mark a shipped enquiry as Delivered in admin. A private, order-specific review link is created automatically. Choose **Send review link** to open a prefilled WhatsApp message to the original customer, then send it yourself; there is no automated WhatsApp API. Copy review link is also available. Previously delivered enquiries have a Create review link button. Customers can review each purchased product option once with a 1–5 star rating and a written review. The admin Reviews tab shows the original ordered item, option, quantity, price, customer details, order reference and review date. Reviews are not publicly listed. The private link must be kept confidential. If a resolved enquiry is permanently deleted, its linked reviews are also deleted. The feature uses the existing records table; no SQL migration is needed.
+Each product has a shareable review link (Review link in the admin Products list, or the link/share icon on its public product page). The form requires name, mobile number, 1–5 stars and a written review. Name, rating and text appear on that product's public page; the mobile number is private. One review is allowed per number per product (numbers are not OTP-verified). Admin can search, hide, restore or delete reviews. The private footer feedback form requires name, mobile number, rating and feedback; submitted feedback is visible only in the admin Feedback tab.
+
+Order-linked review links are retired. Existing order data is preserved but former order-linked reviews are not republished. Admin Enquiries and checkout continue to work.
+
+Product and variant photo uploads require exactly 600 × 1000 px (3:5). Upload up to 12 product photos, selecting multiple files at once or adding them later. Existing photos are fitted without cropping. Category, banner and sponsor images retain their own formats.
+
+No new D1 migration is required: the product review and feedback records use independent sections of the existing records table.
+
+## SEO and search
+
+Search across names, descriptions, keywords, categories, subcategories, barcodes and variant options via the shared storefront search bar. Search queries include out-of-stock published products by default. Hidden products remain excluded.
+
+Cloudflare Pages Functions provides server-rendered product/category/catalog content, canonical links, per-page descriptions, product and organization JSON-LD, social previews, robots.txt and a dynamic sitemap.xml. Set the optional Pages environment variable SITE_URL to the actual production origin (for example, https://your-domain.example) to ensure canonical URLs and sitemap entries use the preferred domain instead of the incoming Pages hostname. Submit /sitemap.xml in Google Search Console after deploying. The review form, checkout, bag and admin pages are noindex; private feedback and mobile numbers are never part of public markup. Ranking is not guaranteed.
+
+This is the complete website source package, including the original brand/banner/founder images, package.json, wrangler.toml and existing database migrations. Replace matching project files in the existing Git repository, preserving any newer custom assets and the existing live D1 database. Deploy both static assets and the functions/server files. The new route configuration must be copied into the final dist directory by the existing build.

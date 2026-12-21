@@ -46,3 +46,8 @@ a{color:inherit;text-decoration:none}
 .review-return{display:inline-flex;margin-top:10px;padding:13px 18px;border-radius:9px;background:#171717;color:#fff;font-size:14px;font-weight:700}
 footer{border-top:1px solid #e9e9e9;text-align:center;padding:24px;color:#666;font-size:12px}
 @media(max-width:480px){.review-main{padding:30px 16px 48px}.review-item{padding:20px}.review-header{padding:15px 5%}}
+.review-product-heading{display:flex;align-items:center;gap:16px}
+.review-product-heading img{width:66px;height:110px;object-fit:contain;background:#fff;border:1px solid #eee;border-radius:8px}
+.review-field{display:block;font-size:14px;font-weight:700;margin:0 0 18px}
+.review-field input{display:block;width:100%;margin-top:8px;padding:13px;border:1px solid #dedede;border-radius:9px;background:#fafafa;font:inherit;font-weight:400;color:#171717}
+.review-field input:focus{outline:2px solid #f10306;outline-offset:1px}

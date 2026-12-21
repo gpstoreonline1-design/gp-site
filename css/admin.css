@@ -63,3 +63,7 @@
 .admin-link-dialog::backdrop{background:#0006}
 .admin-link-dialog input{width:100%;margin:10px 0 15px}
 @media(max-width:560px){.review-summary>div{padding:13px}.review-summary strong{font-size:20px}.admin-review-card{padding:14px}.review-card-head{flex-wrap:wrap}.review-customer{grid-template-columns:1fr}.review-order-count{width:100%}}
+
+/* Match actual catalog product image aspect ratio in upload previews. */
+.product-image-rule{margin:3px 0 12px}
+.upload-card img{display:block;width:100%;height:auto;aspect-ratio:3/5;object-fit:contain;object-position:center;background:#fff;border:1px solid #eee}
