@@ -21,8 +21,11 @@
 .gp-launch-popper-left{left:3%;transform:rotate(32deg)}.gp-launch-popper-right{right:3%;transform:rotate(-32deg)}
 .gp-launch-celebrate .gp-launch-popper{animation:gp-launch-pop .8s ease-out both}.gp-launch-second .gp-launch-popper{animation:gp-launch-pop2 .8s ease-out both}
 @keyframes gp-launch-pop{0%{opacity:0;scale:.2}23%{opacity:1;scale:1.14}60%{opacity:1;scale:1}100%{opacity:0;scale:.8}}@keyframes gp-launch-pop2{0%{opacity:0;scale:.2}23%{opacity:1;scale:1.14}60%{opacity:1;scale:1}100%{opacity:0;scale:.8}}
-.gp-launch-skip{position:absolute;right:20px;top:max(20px,env(safe-area-inset-top));z-index:4;background:#fff;color:#555;border:1px solid #ddd;border-radius:99px;padding:10px 20px;cursor:pointer;font:600 13px Arial}
-.gp-launch-skip:focus-visible{outline:2px solid #f10306;outline-offset:3px}
+.gp-launch-intro{display:grid;justify-items:center;gap:8px;z-index:4}
+.gp-launch-intro p{margin:0 0 18px}
+.gp-launch-button{appearance:none;min-height:56px;padding:16px 40px;border:0;border-radius:99px;background:#f10306;color:#fff;cursor:pointer;font:700 clamp(16px,2vw,20px) Arial,Helvetica,sans-serif;box-shadow:0 10px 25px #f103062b;transition:background .2s,transform .2s}
+.gp-launch-button:hover{background:#d60004;transform:translateY(-2px)}.gp-launch-button:active{transform:scale(.98)}
+.gp-launch-button:focus-visible{outline:3px solid #f10306;outline-offset:5px}
 .gp-launch [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.gp-launch *{animation:none!important;transition:none!important}.gp-launch-popper{display:none}}
 .gp-launch{border-radius:0}.gp-launch-logo{background:transparent;border-radius:0}

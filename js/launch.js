@@ -1,21 +1,17 @@
 (function(){
  'use strict';
- // A single automatic launch per browser profile and origin.
- const key='gpstore-launch-v1';let storage;
- for(const name of ['localStorage','sessionStorage']){
-  try{const candidate=window[name];if(candidate.getItem(key))return;candidate.setItem(key,'1');storage=candidate;break}catch{}
- }
- if(!storage||!document.body||typeof HTMLDialogElement==='undefined')return;
- // Legacy hash URLs are being redirected by core.js; don't play on the obsolete route.
- if(/^#(home|catalog|category|product|cart|order|offers|admin)(\?|$)/.test(location.hash)){try{storage.removeItem(key)}catch{}return}
+ // Launch on every full homepage load. No persistent or per-session flag.
+ if(!document.body||typeof HTMLDialogElement==='undefined')return;
+ // Legacy hash URLs are redirected by core.js.
+ if(/^#(home|catalog|category|product|cart|order|offers|admin)(\?|$)/.test(location.hash))return;
  const dialog=document.createElement('dialog');dialog.className='gp-launch';dialog.setAttribute('aria-label','GP Store launch');
- dialog.innerHTML='<div class="gp-launch-stage"><span class="gp-launch-accent gp-launch-accent-left"></span><span class="gp-launch-accent gp-launch-accent-right"></span><img class="gp-launch-logo" alt="GP Store"><div class="gp-launch-count"><p>THE OFFICIAL WEBSITE LAUNCH</p><div class="gp-launch-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="gp-launch-track" cx="50" cy="50" r="47"/><circle class="gp-launch-progress" cx="50" cy="50" r="47" pathLength="100"/></svg><strong class="gp-launch-number" aria-live="polite">3</strong></div></div><div class="gp-launch-reveal" hidden><h1>We are <span>live.</span></h1><p>GPSTORE.IN</p></div><div class="gp-launch-popper gp-launch-popper-left" aria-hidden="true"></div><div class="gp-launch-popper gp-launch-popper-right" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><button class="gp-launch-skip" type="button">Skip</button></div>';
+ dialog.innerHTML='<div class="gp-launch-stage"><span class="gp-launch-accent gp-launch-accent-left"></span><span class="gp-launch-accent gp-launch-accent-right"></span><img class="gp-launch-logo" alt="GP Store"><div class="gp-launch-intro"><p>THE OFFICIAL WEBSITE LAUNCH</p><button class="gp-launch-button" type="button" autofocus>Launch GP Store</button></div><div class="gp-launch-count" hidden><p>THE OFFICIAL WEBSITE LAUNCH</p><div class="gp-launch-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="gp-launch-track" cx="50" cy="50" r="47"/><circle class="gp-launch-progress" cx="50" cy="50" r="47" pathLength="100"/></svg><strong class="gp-launch-number" aria-live="polite">3</strong></div></div><div class="gp-launch-reveal" hidden><h1>We are <span>live.</span></h1><p>GPSTORE.IN</p></div><div class="gp-launch-popper gp-launch-popper-left" aria-hidden="true"></div><div class="gp-launch-popper gp-launch-popper-right" aria-hidden="true"></div><canvas aria-hidden="true"></canvas></div>';
  dialog.querySelector('img').src=assetUrl('assets/logo.webp');document.body.append(dialog);
- const count=dialog.querySelector('.gp-launch-count'),dial=dialog.querySelector('.gp-launch-dial'),digit=dialog.querySelector('.gp-launch-number'),reveal=dialog.querySelector('.gp-launch-reveal'),canvas=dialog.querySelector('canvas');
- let closed=false,frame=0,timer=0;const previousOverflow=document.body.style.overflow;
+ const intro=dialog.querySelector('.gp-launch-intro'),button=dialog.querySelector('.gp-launch-button'),count=dialog.querySelector('.gp-launch-count'),dial=dialog.querySelector('.gp-launch-dial'),digit=dialog.querySelector('.gp-launch-number'),reveal=dialog.querySelector('.gp-launch-reveal'),canvas=dialog.querySelector('canvas');
+ let closed=false,started=false,frame=0,timer=0;const previousOverflow=document.body.style.overflow;
  function finish(){if(closed)return;closed=true;clearTimeout(timer);cancelAnimationFrame(frame);if(dialog.open)dialog.close();dialog.remove();document.body.style.overflow=previousOverflow}
- dialog.querySelector('button').addEventListener('click',finish);
- dialog.addEventListener('cancel',e=>{e.preventDefault();finish()});
+ // Entry is intentionally click-to-launch; do not accidentally dismiss the pre-launch screen.
+ dialog.addEventListener('cancel',e=>e.preventDefault());
  try{dialog.showModal()}catch{dialog.remove();return}
  document.body.style.overflow='hidden';
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -50,14 +46,18 @@
   frame=requestAnimationFrame(draw);
  }
  function showLive(){if(closed)return;count.hidden=true;reveal.hidden=false;dialog.classList.add('gp-launch-celebrate');blast();timer=setTimeout(finish,reduced?1000:3500)}
- if(reduced){showLive();return}
- const begin=performance.now();let last=-1;
- function tick(now){
-  if(closed)return;
-  const n=Math.floor((now-begin)/1000);
-  if(n>=3){showLive();return}
-  if(n!==last){last=n;digit.textContent=String(3-n);dial.classList.remove('gp-launch-tick');void dial.offsetWidth;dial.classList.add('gp-launch-tick')}
+ // Wait indefinitely for the launch button. Repeated clicks cannot restart the sequence.
+ button.addEventListener('click',()=>{
+  if(started||closed)return;
+  started=true;button.disabled=true;intro.hidden=true;count.hidden=false;
+  const begin=performance.now();let last=-1;
+  function tick(now){
+   if(closed)return;
+   const n=Math.floor((now-begin)/1000);
+   if(n>=3){showLive();return}
+   if(n!==last){last=n;digit.textContent=String(3-n);dial.classList.remove('gp-launch-tick');void dial.offsetWidth;dial.classList.add('gp-launch-tick')}
+   frame=requestAnimationFrame(tick);
+  }
   frame=requestAnimationFrame(tick);
- }
- frame=requestAnimationFrame(tick);
+ });
 })();
