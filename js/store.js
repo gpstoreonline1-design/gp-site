@@ -63,23 +63,33 @@ function enableMouseDrag(track,step){
  track.addEventListener('dragstart',e=>e.preventDefault());
  track.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();suppressClick=false}},true);
 }
-function slider(){
+// Banner order follows admin sort order (then the existing record order).
+// On desktop, the first three promotions occupy center, left, right respectively.
+function bannerSlides(promotions,isMobile){
  const brand={image:'assets/gp-default-banner.png',alt:'GPSTORE'};
- const promotions=(state.banners||[]).filter(b=>!((b.id==='opening'&&b.image==='assets/banner-opening.webp'&&b.alt==='Online ordering coming soon'&&!b.link)||(b.id==='progress'&&b.image==='assets/banner-progress.webp'&&b.alt==='Work in progress'&&!b.link)));
- const slides=[brand,...promotions],track=$('slider'),dots=$('dots'),mobile=matchMedia('(max-width:800px)');
- while(slides.length<3)slides.push({...brand,filler:true});
- track.innerHTML=slides.map((b,i)=>'<div class="banner-slide'+(b.filler?' banner-filler':'')+'"'+(b.filler?' aria-hidden="true"':'')+'>'+(b.link?'<a href="'+esc(b.link)+'">':'')+'<img src="'+esc(imageUrl(b.image))+'" alt="'+esc(b.filler?'':b.alt)+'" width="1795" height="876" '+(i<3?'fetchpriority="high"':'loading="lazy"')+'>'+(b.link?'</a>':'')+'</div>').join('');
- const visible=()=>[...track.children].filter(el=>!mobile.matches||!el.classList.contains('banner-filler'));
- const step=()=>{const items=visible();return items.length>1?items[1].offsetLeft-items[0].offsetLeft:track.clientWidth};
+ if(isMobile)return promotions.length?promotions:[brand];
+ const filler={...brand,filler:true};
+ return [promotions[1]||filler,promotions[0]||brand,promotions[2]||filler,...promotions.slice(3)];
+}
+function slider(){
+ const promotions=(state.banners||[]).filter(b=>b.active!==false&&!((b.id==='opening'&&b.image==='assets/banner-opening.webp'&&b.alt==='Online ordering coming soon'&&!b.link)||(b.id==='progress'&&b.image==='assets/banner-progress.webp'&&b.alt==='Work in progress'&&!b.link)));
+ const track=$('slider'),dots=$('dots'),mobile=matchMedia('(max-width:800px)');
+ const step=()=>{const items=track.children;return items.length>1?items[1].offsetLeft-items[0].offsetLeft:track.clientWidth};
  const last=()=>Math.max(0,Math.ceil((track.scrollWidth-track.clientWidth)/Math.max(1,step())-.01));
  function sync(){const active=Math.min(last(),Math.round(track.scrollLeft/Math.max(1,step())));[...dots.children].forEach((b,i)=>{b.classList.toggle('active',i===active);b.setAttribute('aria-current',i===active?'true':'false')})}
  function layout(){const n=last()+1;dots.innerHTML=Array.from({length:n},(_,i)=>'<button type="button" data-slide="'+i+'" aria-label="Show banner group '+(i+1)+'"></button>').join('');dots.hidden=n===1;sync()}
+ function render(){
+  const slides=bannerSlides(promotions,mobile.matches);
+  track.innerHTML=slides.map((b,i)=>'<div class="banner-slide'+(b.filler?' banner-filler':'')+'"'+(b.filler?' aria-hidden="true"':'')+'>'+(b.link?'<a href="'+esc(b.link)+'">':'')+'<img src="'+esc(imageUrl(b.image))+'" alt="'+esc(b.filler?'':b.alt)+'" width="1795" height="876" '+(i<(mobile.matches?1:3)?'fetchpriority="high"':'loading="lazy"')+'>'+(b.link?'</a>':'')+'</div>').join('');
+  track.setAttribute('aria-busy','false');
+  track.scrollLeft=0;layout();
+ }
  const go=i=>track.scrollTo({left:Math.max(0,Math.min(last(),i))*step(),behavior:scrollBehavior()});
  dots.onclick=e=>{const b=e.target.closest('[data-slide]');if(b)go(Number(b.dataset.slide))};
  track.addEventListener('scroll',sync,{passive:true});
  track.addEventListener('keydown',e=>{if(e.target===track&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();go(Math.round(track.scrollLeft/Math.max(1,step()))+(e.key==='ArrowRight'?1:-1))}});
+ mobile.addEventListener('change',render);enableMouseDrag(track,step);render();
  if(typeof ResizeObserver!=='undefined')new ResizeObserver(layout).observe(track);
- mobile.addEventListener('change',layout);enableMouseDrag(track,step);layout();
 }
 
 // The embed URL is constructed from a validated shortcode, never arbitrary HTML.
@@ -87,18 +97,83 @@ const reelCode=r=>String(r.shortcode||'').match(/^[A-Za-z0-9_-]{1,100}$/)?.[0]||
 // Keep the /p/ route for Instagram posts that contain Reels; existing /reel/ records stay compatible.
 const reelUrl=r=>'https://www.instagram.com/'+(/^https:\/\/www\.instagram\.com\/p\//.test(r.url||'')?'p':'reel')+'/'+reelCode(r)+'/';
 function reelEmbed(r,title,preview=false){
- return '<iframe class="'+(preview?'reel-preview-frame':'reel-player-frame')+'" src="'+reelUrl(r)+'embed/" title="'+esc(title)+'" '+(preview?'loading="lazy" scrolling="no" tabindex="-1" aria-hidden="true"':'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen')+' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+ return '<iframe class="'+(preview?'reel-preview-frame':'reel-player-frame')+'" src="'+reelUrl(r)+'embed/" title="'+esc(title)+'" scrolling="no" '+(preview?'loading="lazy" tabindex="-1" aria-hidden="true"':'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen')+' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+}
+
+// Fit the whole Instagram document, not a widened/cropped part of it.
+// Instagram may report its measured content height; otherwise reserve enough
+// room for a portrait video plus the standard header and footer.
+function reelFrameGeometry(availableWidth,availableHeight,measuredHeight=0,minWidth=0){
+ const viewportWidth=Math.max(1,availableWidth);
+ const width=Math.max(326,Math.round(viewportWidth));
+ const height=measuredHeight||Math.ceil(width*16/9+230);
+ const fitWidth=viewportWidth/width;
+ const fitHeight=Math.max(1,availableHeight)/height;
+ const minimum=Math.min(fitWidth,minWidth/width);
+ const scale=Math.min(fitWidth,Math.max(minimum,fitHeight),1);
+ const shownWidth=width*scale,shownHeight=height*scale;
+ return {width,height,scale,shownWidth,shownHeight,left:Math.max(0,(viewportWidth-shownWidth)/2)};
+}
+function instagramMeasure(data){
+ try{
+  if(typeof data==='string')data=JSON.parse(data);
+  if(!data||data.type!=='MEASURE')return 0;
+  let details=data.details;
+  if(typeof details==='string')details=JSON.parse(details);
+  const height=Number(details?.height??data.height);
+  return Number.isFinite(height)&&height>=160&&height<=6000?Math.ceil(height):0;
+ }catch{return 0}
+}
+const reelFrameSizers=new Map();
+window.addEventListener('message',event=>{
+ if(event.origin!=='https://www.instagram.com'&&event.origin!=='https://instagram.com')return;
+ const controller=reelFrameSizers.get(event.source);
+ if(!controller)return;
+ const height=instagramMeasure(event.data);
+ if(height)controller.measure(height);
+});
+function watchReelFrame(frame,box,dialog=null){
+ let logicalWidth=0,measuredHeight=0,closed=false;
+ const fit=()=>{
+  if(closed||!box.clientWidth)return;
+  const idealWidth=Math.max(326,Math.round(box.clientWidth));
+  if(idealWidth!==logicalWidth){logicalWidth=idealWidth;measuredHeight=0}
+  // Keep the popup's header and external link visible for normal portrait
+  // content. On very short screens or long posts the outer popup can scroll.
+  const limit=dialog?Math.max(160,Math.floor((window.visualViewport?.height||window.innerHeight)*.92-dialog.querySelector('.reel-dialog-heading').offsetHeight-dialog.querySelector('.reel-external').offsetHeight-60)):box.clientHeight;
+  const geometry=reelFrameGeometry(box.clientWidth,limit,measuredHeight,dialog?260:0);
+  const {width,height,scale,shownHeight,left}=geometry;
+  if(dialog)box.style.height=Math.ceil(shownHeight)+'px';
+  frame.style.width=width+'px';frame.style.height=height+'px';
+  frame.style.left=left+'px';
+  frame.style.top=(dialog?0:Math.max(0,(box.clientHeight-shownHeight)/2))+'px';
+  frame.style.transform='scale('+scale+')';
+ };
+ const controller={fit,measure(height){if(height!==measuredHeight){measuredHeight=height;fit()}}};
+ const source=frame.contentWindow;
+ if(source)reelFrameSizers.set(source,controller);
+ const onResize=()=>fit();
+ window.addEventListener('resize',onResize,{passive:true});
+ if(dialog)window.visualViewport?.addEventListener('resize',onResize,{passive:true});
+ const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(fit):null;
+ observer?.observe(box);
+ fit();
+ return {fit,dispose(){closed=true;observer?.disconnect();window.removeEventListener('resize',onResize);if(dialog)window.visualViewport?.removeEventListener('resize',onResize);if(source)reelFrameSizers.delete(source)}};
 }
 function playReel(r){
  const dialog=document.createElement('dialog');dialog.className='reel-dialog';dialog.setAttribute('aria-label',r.title||'Instagram Reel');
  dialog.innerHTML='<div class="reel-dialog-heading"><h2>'+esc(r.title||'Instagram Reel')+'</h2><button type="button" class="reel-close" aria-label="Close reel">'+svg('close')+'</button></div><div class="reel-player">'+reelEmbed(r,r.title||'Instagram Reel')+'</div><a class="reel-external" href="'+reelUrl(r)+'" target="_blank" rel="noopener noreferrer">View on Instagram '+svg('upRight')+'</a>';
- document.body.append(dialog);dialog.querySelector('.reel-close').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+ document.body.append(dialog);
+ dialog.querySelector('.reel-close').onclick=()=>dialog.close();
+ dialog.showModal();
+ const sizer=watchReelFrame(dialog.querySelector('iframe'),dialog.querySelector('.reel-player'),dialog);
+ dialog.addEventListener('close',()=>{sizer.dispose();dialog.remove()},{once:true});
 }
 function renderReels(){
  const reels=(state.reels||[]).filter(reelCode),section=$('homeReels');if(!reels.length)return;
  section.hidden=false;const track=$('reelTrack'),buttons=[...section.querySelectorAll('[data-direction]')];
  buttons[0].innerHTML=svg('arrow');buttons[0].classList.add('reel-prev');buttons[1].innerHTML=svg('arrow');
- track.innerHTML=reels.map((r,i)=>'<article class="reel-card"><div class="reel-visual">'+(r.image?'<img src="'+esc(imageUrl(r.image))+'" alt="" loading="lazy">':reelEmbed(r,r.title||'Instagram Reel '+(i+1),true))+'</div><button class="reel-open" type="button" data-reel="'+i+'" aria-label="Play '+esc(r.title||'Instagram Reel '+(i+1))+'"><span class="reel-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="reel-label"><img src="'+esc(imageUrl('assets/instagram-logo.svg'))+'" alt=""><span>'+esc(r.title||'Watch Reel')+'</span></span></button></article>').join('');
+ track.innerHTML=reels.map((r,i)=>'<article class="reel-card'+(r.image?' reel-has-cover':'')+'"><div class="reel-visual">'+(r.image?'<img src="'+esc(imageUrl(r.image))+'" alt="" loading="lazy">':reelEmbed(r,r.title||'Instagram Reel '+(i+1),true))+'</div><button class="reel-open" type="button" data-reel="'+i+'" aria-label="Play '+esc(r.title||'Instagram Reel '+(i+1))+'">'+(r.image?'<span class="reel-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>':'')+'<span class="reel-label"><img src="'+esc(imageUrl('assets/instagram-logo.svg'))+'" alt=""><span>'+esc(r.title||'Watch Reel')+'</span></span></button></article>').join('');
  const cards=[...track.querySelectorAll('.reel-card')];
  // Center short desktop rows as a single group, without affecting swipeable rows.
  track.classList.toggle('reel-track-centered',cards.length<5);
@@ -116,10 +191,12 @@ function renderReels(){
  track.addEventListener('scroll',sync,{passive:true});
  track.addEventListener('keydown',e=>{if(e.target===track&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}});
  track.onclick=e=>{const b=e.target.closest('[data-reel]');if(b)playReel(reels[Number(b.dataset.reel)])};
- // The preview is non-interactive; suppress native iframe scrolling and clip a
- // small right-edge gutter in case Instagram draws its own scrollbar.
- function fit(){cards.forEach(c=>{const box=c.querySelector('.reel-visual'),frame=box.querySelector('iframe');if(frame){const width=Math.max(326,box.clientWidth);frame.style.width=(width+22)+'px';frame.style.height=width*16/9+'px';frame.style.transform='scale('+box.clientWidth/width+')'}});sync()}
- if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(track);fit();
+ // Preview cards remain horizontally swipeable; each frame independently
+ // scales to contain its entire measured page rather than clipping the edges.
+ const sizers=cards.map(c=>{const box=c.querySelector('.reel-visual'),frame=box.querySelector('iframe');return frame?watchReelFrame(frame,box):null}).filter(Boolean);
+ function fit(){sizers.forEach(sizer=>sizer.fit());sync()}
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(track);
+ fit();
 }
 
 function offered(p){return p.type==='simple'?p.price<p.regularPrice:p.variants.some(v=>v.price<v.regularPrice)}
@@ -254,6 +331,7 @@ async function main(){
   if(page==='category'){renderCategory();$('categoryReady').hidden=false}
   if(page==='product')detail();if(page==='cart')cart();if(page==='order')order();if(page==='offers')renderOffers();
  }catch(e){
+  if(page==='home'&&$('slider').getAttribute('aria-busy')==='true')slider();
   const container=$('categories');if(container){container.replaceChildren();container.setAttribute('aria-busy','false')}
   $('loadError').hidden=false;$('loadError').textContent='Unable to load store. '+e.message;
  }finally{

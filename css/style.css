@@ -445,24 +445,24 @@ body[data-page="product"] .inner-page{max-width:none;width:100%;padding-inline:c
 /* Keep the complete group centred only when desktop has fewer than five cards. */
 @media(min-width:801px){.reel-track.reel-track-centered{justify-content:center}}
 .reel-track:focus-visible{outline:2px solid #f10306;outline-offset:4px}
-.reel-card{flex:0 0 calc((100% - 56px)/5);min-width:0;aspect-ratio:9/16;position:relative;scroll-snap-align:start;isolation:isolate;border-radius:14px;overflow:hidden;background:#181818;color:#fff}
-.reel-visual{position:absolute;inset:0;overflow:hidden;background:#f3f3f3}
-.reel-visual>img{width:100%;height:100%;display:block;object-fit:cover}
+.reel-card{flex:0 0 calc((100% - 56px)/5);min-width:0;position:relative;scroll-snap-align:start;isolation:isolate;border-radius:14px;overflow:hidden;background:#f10306;color:#fff;padding-bottom:46px}
+.reel-visual{position:relative;width:100%;aspect-ratio:9/19;overflow:hidden;background:#f7f7f7}
+.reel-visual>img{width:100%;height:100%;display:block;object-fit:contain;background:#171717}
 .reel-preview-frame{position:absolute;top:0;left:0;display:block;border:0;overflow:hidden;pointer-events:none;transform-origin:top left;background:#fff}
-.reel-open{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;padding:0;border:0;color:#fff;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.12) 63%,rgba(0,0,0,.8) 100%);cursor:pointer}
+.reel-open{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;padding:0 0 46px;border:0;color:#fff;background:transparent;cursor:pointer}
 .reel-open:focus-visible{outline:3px solid white;outline-offset:-5px}
 .reel-play{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#0009;color:white;box-shadow:0 2px 20px #0003}
 .reel-play svg{width:25px;height:25px;display:block}
-.reel-label{position:absolute;bottom:0;left:0;right:0;display:flex;gap:8px;align-items:center;text-align:left;padding:12px;font-size:clamp(12px,1.1vw,16px);font-weight:700;overflow-wrap:anywhere}
+.reel-label{position:absolute;bottom:0;left:0;right:0;height:46px;display:flex;gap:8px;align-items:center;justify-content:center;text-align:left;padding:7px 10px;font-size:clamp(12px,1.1vw,16px);font-weight:700;overflow-wrap:anywhere;background:#f10306}
 .reel-label img{width:20px;height:20px;flex:none;filter:brightness(0) invert(1)}
 @media(hover:hover){.reel-open:hover .reel-play{background:#f10306}}
-.reel-dialog{width:min(94vw,420px);padding:14px;max-height:92vh;max-height:92dvh;margin:auto;border-radius:16px}
+.reel-dialog{width:min(94vw,450px);padding:14px;max-height:92vh;max-height:92dvh;margin:auto;border-radius:16px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#f10306 transparent}
 .reel-dialog-heading{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:10px}
 .reel-dialog-heading h2{margin:0;font-size:18px;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}
 .reel-close{width:36px;height:36px;background:#f2f2f2;border-radius:50%;display:grid;place-items:center;flex:none;padding:8px}
 .reel-close svg,.reel-external svg{width:20px;height:20px}
-.reel-player{height:min(68vh,590px);height:min(68dvh,590px);width:100%;border-radius:10px;overflow:hidden;background:#f3f3f3}
-.reel-player-frame{width:100%;height:100%;border:0;display:block}
+.reel-player{position:relative;min-height:100px;width:100%;border-radius:10px;overflow:hidden;background:#f7f7f7}
+.reel-player-frame{position:absolute;top:0;left:0;display:block;border:0;overflow:hidden;transform-origin:top left;background:#fff}
 .reel-external{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:12px;padding:12px 8px;border-radius:8px;color:#fff;background:#f10306;font-weight:700;font-size:14px}
 @media(max-width:800px){
  .reels-section{padding-inline:0;margin:16px auto 32px}
@@ -481,3 +481,9 @@ body[data-page="product"] .inner-page{max-width:none;width:100%;padding-inline:c
  .banner-slider.mouse-dragging,.reel-track.mouse-dragging{cursor:grabbing;scroll-snap-type:none;user-select:none}
  .mouse-dragging a,.mouse-dragging button{cursor:grabbing}
 }
+
+/* Scroll the store-owned dialog only when needed; avoid the grey native scrollbar. */
+.reel-dialog::-webkit-scrollbar{width:6px}
+.reel-dialog::-webkit-scrollbar-thumb{background:#f10306;border-radius:10px}
+.reel-dialog::-webkit-scrollbar-track{background:transparent}
+@media(hover:hover){.reel-open:hover .reel-label{background:#d80003}}
