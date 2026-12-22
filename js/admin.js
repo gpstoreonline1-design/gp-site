@@ -17,7 +17,7 @@ const entity=(c,id)=>list(c).find(x=>x.id===id);
 const img=(url,cls='thumb')=>'<img class="'+cls+'" src="'+esc(imageUrl(url))+'" alt="">';
 function status(message){$('status').hidden=false;$('status').textContent=message;clearTimeout(timer);timer=setTimeout(()=>$('status').hidden=true,4500)}
 async function refresh(){data=await api('/api/admin/data');user=data.user;$('currentUser').textContent=user.name+' · '+user.role}
-const tabs=[['products','Products'],['add','Add product'],['trending','Trending Products'],['categories','Categories'],['policies','Product policies'],['offers','Offers'],['banners','Banners'],['reels','Instagram Reels'],['orders','Enquiries'],['reviews','Reviews']];
+const tabs=[['analytics','Analytics'],['products','Products'],['add','Add product'],['trending','Trending Products'],['categories','Categories'],['policies','Product policies'],['offers','Offers'],['banners','Banners'],['reels','Instagram Reels'],['orders','Enquiries'],['reviews','Reviews']];
 function allowedTabs(){return tabs}
 function nav(){ $('nav').innerHTML=allowedTabs().map(([k,t])=>'<button type="button" data-view="'+k+'" class="'+(view===k?'active':'')+'">'+t+'</button>').join('') }
 function clearOrderLocation(){const url=new URL(location.href);if(url.searchParams.has('order')){url.searchParams.delete('order');history.replaceState(null,'',url.href)}}
@@ -137,9 +137,10 @@ function orders(){
  const draw=()=>{$('orderRows').innerHTML=sorted.filter(o=>{const c=GPLabels.recipient(o),original=o.customer;return(!orderFilter||o.status===orderFilter)&&(!orderFrom||o.createdAt.slice(0,10)>=orderFrom)&&(!orderTo||o.createdAt.slice(0,10)<=orderTo)&&[o.reference,c.name,c.phone,shippingAddress(c),original.name,original.phone,shippingAddress(original),...o.lines.map(l=>l.name)].join(' ').toLowerCase().includes(orderSearch.trim().toLowerCase())}).map(o=>orderCard(o)).join('')||'<p>No matching enquiries.</p>'};
  $('orderFilter').onchange=e=>{orderFilter=e.target.value;draw()};$('orderFrom').onchange=e=>{orderFrom=e.target.value;draw()};$('orderTo').onchange=e=>{orderTo=e.target.value;draw()};$('orderSearch').oninput=e=>{orderSearch=e.target.value;draw()};draw();
 }
-function render(){if(view==='products')productList();else if(view==='add')productForm();else if(view==='trending')trendingList();else if(['categories','policies','offers','banners','reels'].includes(view))collectionForm(view);else if(view==='orders')orders();else if(view==='reviews')customerMessages()}
+function render(){if(view==='analytics')salesAnalytics();else if(view==='products')productList();else if(view==='add')productForm();else if(view==='trending')trendingList();else if(['categories','policies','offers','banners','reels'].includes(view))collectionForm(view);else if(view==='orders')orders();else if(view==='reviews')customerMessages()}
 $('view').onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const [act,a,c]=b.dataset.act.split(':');try{
 if(act==='refresh'){await refresh();render()}
+if(act==='refresh-analytics')salesAnalytics();
 if(act==='new-product')switchView('add')
 if(act==='edit-product')switchView('add',a)
 if(act==='back-products')switchView('products')
@@ -163,7 +164,7 @@ if(act==='edit-collection'){edit=a;render()}
 if(act==='category-photo'){edit=a;render();const file=$('collectionForm')?.querySelector('[data-upload="image"]');if(file){file.scrollIntoView({block:'center'});file.focus()}}
 if(act==='reset-collection'){edit=null;render()}
 if(act==='delete'&&confirm(a==='categories'?'Delete this category? Products must be moved first.':'Delete this item?')){await api('/api/admin/'+a+'/'+c,'DELETE');await refresh();edit=null;render();status('Deleted from server')}
-if(act==='delete-enquiry'&&confirm('Permanently delete this resolved enquiry?')){await api('/api/admin/orders/'+a,'DELETE');await refresh();render();status('Enquiry deleted')}
+if(act==='delete-enquiry'&&confirm('Permanently delete this resolved enquiry? Delivered sales totals will be retained without customer details.')){await api('/api/admin/orders/'+a,'DELETE');await refresh();render();status('Enquiry deleted')}
 if(act==='order-status'&&confirm('Change order status to '+c+'?')){await api('/api/admin/orders/'+a,'PATCH',{status:c});await refresh();render();status('Order updated')}
 }catch(e){status(e.message)}};
 api('/api/me').then(open).catch(()=>{});

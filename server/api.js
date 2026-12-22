@@ -1,8 +1,9 @@
+import {archiveDeliveredOrder,makeAnalytics} from './analytics.js';
 import {isProductImage,isReviewImage} from './product-images.js';
 import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale,demoAssets,demoNames,isDemoProduct} from './logic.js';
 
-const sections=['categories','products','policies','banners','offers','reels','orders'];
-const publicSections=sections.filter(s=>s!=='orders');
+const sections=['categories','products','policies','banners','offers','reels','orders','sales_history'];
+const publicSections=sections.filter(s=>!['orders','sales_history'].includes(s));
 const enc=new TextEncoder(), hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',typeof s==='string'?enc.encode(s):s));
 const secretEqual=async (a,b)=>{const x=await digest(String(a)),y=await digest(String(b));let n=0;for(let i=0;i<x.length;i++)n|=x.charCodeAt(i)^y.charCodeAt(i);return n===0};
@@ -301,6 +302,7 @@ export async function handle(req,env){
    return json({url:'/api/media/'+id});
   }
   const {state,version}=await snapshot(db,true);
+  if(path==='/api/admin/analytics'&&method==='GET')return json(makeAnalytics(state.orders,state.sales_history));
   if(path==='/api/admin/data'&&method==='GET'){
    const products=state.products.filter(p=>!isDemoProduct(p)),ids=new Set(products.map(p=>p.id));
    return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,reels:state.reels,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,reviewToken,reviews,...o})=>o)});
@@ -320,7 +322,7 @@ export async function handle(req,env){
     o.shippingUpdatedAt=new Date().toISOString();
     result={id:o.id,shipping:o.shipping,shippingUpdatedAt:o.shippingUpdatedAt,slipAmount:o.slipAmount??o.total};
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='DELETE'){
-    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');after.orders=after.orders.filter(x=>x.id!==o.id);
+    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');if(o.status==='delivered'){const archive=archiveDeliveredOrder(o);if(!after.sales_history.some(x=>x.id===archive.id))after.sales_history.push(archive)}after.orders=after.orders.filter(x=>x.id!==o.id);
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='PATCH'){
     const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
     if(!statusTransitions[o.status]?.includes(b.status))fail('Invalid status change');
