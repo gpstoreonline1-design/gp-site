@@ -499,3 +499,7 @@ body[data-page="product"] .inner-page{max-width:none;width:100%;padding-inline:c
  .banner-slider[data-has-promotions="true"]>.banner-default{display:none!important}
  .banner-slider>.banner-filler{display:none!important}
 }
+
+/* Traits Global only: use the supplied white logo on a black sponsor card. */
+.sponsor-card-tgs{background:#000}
+.sponsor-card-tgs img{width:min(120%,436px);height:auto;transform:translate(-4.736%,-9.255%)}
