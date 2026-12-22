@@ -84,7 +84,8 @@ function slider(){
 
 // The embed URL is constructed from a validated shortcode, never arbitrary HTML.
 const reelCode=r=>String(r.shortcode||'').match(/^[A-Za-z0-9_-]{1,100}$/)?.[0]||'';
-const reelUrl=r=>'https://www.instagram.com/reel/'+reelCode(r)+'/';
+// Keep the /p/ route for Instagram posts that contain Reels; existing /reel/ records stay compatible.
+const reelUrl=r=>'https://www.instagram.com/'+(/^https:\/\/www\.instagram\.com\/p\//.test(r.url||'')?'p':'reel')+'/'+reelCode(r)+'/';
 function reelEmbed(r,title,preview=false){
  return '<iframe class="'+(preview?'reel-preview-frame':'reel-player-frame')+'" src="'+reelUrl(r)+'embed/" title="'+esc(title)+'" '+(preview?'loading="lazy" tabindex="-1" aria-hidden="true"':'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen')+' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
 }
