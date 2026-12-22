@@ -87,7 +87,7 @@ const reelCode=r=>String(r.shortcode||'').match(/^[A-Za-z0-9_-]{1,100}$/)?.[0]||
 // Keep the /p/ route for Instagram posts that contain Reels; existing /reel/ records stay compatible.
 const reelUrl=r=>'https://www.instagram.com/'+(/^https:\/\/www\.instagram\.com\/p\//.test(r.url||'')?'p':'reel')+'/'+reelCode(r)+'/';
 function reelEmbed(r,title,preview=false){
- return '<iframe class="'+(preview?'reel-preview-frame':'reel-player-frame')+'" src="'+reelUrl(r)+'embed/" title="'+esc(title)+'" '+(preview?'loading="lazy" tabindex="-1" aria-hidden="true"':'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen')+' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+ return '<iframe class="'+(preview?'reel-preview-frame':'reel-player-frame')+'" src="'+reelUrl(r)+'embed/" title="'+esc(title)+'" '+(preview?'loading="lazy" scrolling="no" tabindex="-1" aria-hidden="true"':'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen')+' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
 }
 function playReel(r){
  const dialog=document.createElement('dialog');dialog.className='reel-dialog';dialog.setAttribute('aria-label',r.title||'Instagram Reel');
@@ -100,9 +100,12 @@ function renderReels(){
  buttons[0].innerHTML=svg('arrow');buttons[0].classList.add('reel-prev');buttons[1].innerHTML=svg('arrow');
  track.innerHTML=reels.map((r,i)=>'<article class="reel-card"><div class="reel-visual">'+(r.image?'<img src="'+esc(imageUrl(r.image))+'" alt="" loading="lazy">':reelEmbed(r,r.title||'Instagram Reel '+(i+1),true))+'</div><button class="reel-open" type="button" data-reel="'+i+'" aria-label="Play '+esc(r.title||'Instagram Reel '+(i+1))+'"><span class="reel-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="reel-label"><img src="'+esc(imageUrl('assets/instagram-logo.svg'))+'" alt=""><span>'+esc(r.title||'Watch Reel')+'</span></span></button></article>').join('');
  const cards=[...track.querySelectorAll('.reel-card')];
+ // Center short desktop rows as a single group, without affecting swipeable rows.
+ track.classList.toggle('reel-track-centered',cards.length<5);
  const step=()=>cards.length>1?cards[1].offsetLeft-cards[0].offsetLeft:cards[0].offsetWidth;
  function sync(){
   buttons[0].disabled=track.scrollLeft<=2;buttons[1].disabled=track.scrollLeft+track.clientWidth>=track.scrollWidth-2;
+  buttons[0].parentElement.hidden=track.scrollWidth<=track.clientWidth+2;
   let closest=0,distance=Infinity;const center=track.getBoundingClientRect().left+track.clientWidth/2;
   cards.forEach((c,i)=>{const rect=c.getBoundingClientRect();const d=Math.abs(rect.left+rect.width/2-center);if(d<distance){distance=d;closest=i}});
   cards.forEach((c,i)=>c.classList.toggle('is-centered',i===closest));
@@ -113,8 +116,9 @@ function renderReels(){
  track.addEventListener('scroll',sync,{passive:true});
  track.addEventListener('keydown',e=>{if(e.target===track&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}});
  track.onclick=e=>{const b=e.target.closest('[data-reel]');if(b)playReel(reels[Number(b.dataset.reel)])};
- // Fit the official embed into narrow 9:16 preview cards without cropping its width.
- function fit(){cards.forEach(c=>{const box=c.querySelector('.reel-visual'),frame=box.querySelector('iframe');if(frame){const width=Math.max(326,box.clientWidth);frame.style.width=width+'px';frame.style.height=width*16/9+'px';frame.style.transform='scale('+box.clientWidth/width+')'}});sync()}
+ // The preview is non-interactive; suppress native iframe scrolling and clip a
+ // small right-edge gutter in case Instagram draws its own scrollbar.
+ function fit(){cards.forEach(c=>{const box=c.querySelector('.reel-visual'),frame=box.querySelector('iframe');if(frame){const width=Math.max(326,box.clientWidth);frame.style.width=(width+22)+'px';frame.style.height=width*16/9+'px';frame.style.transform='scale('+box.clientWidth/width+')'}});sync()}
  if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(track);fit();
 }
 
