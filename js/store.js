@@ -64,32 +64,66 @@ function enableMouseDrag(track,step){
  track.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();suppressClick=false}},true);
 }
 // Banner order follows admin sort order (then the existing record order).
-// On desktop, the first three promotions occupy center, left, right respectively.
+// Uploaded banners are the only banners rendered on mobile when any are active.
+const mobileBannerQuery='(max-width:800px), (hover:none) and (pointer:coarse)';
+function isMobileBannerLayout(media,navigatorInfo){
+ return media.matches||navigatorInfo.userAgentData?.mobile===true||/Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(navigatorInfo.userAgent||'');
+}
+function activePromotions(rows){
+ return (Array.isArray(rows)?rows:[]).filter(b=>b&&b.active!==false&&b.image
+  &&!/(?:^|\/)(?:[a-f0-9]{16}-)?gp-default-banner\.png(?:[?#].*)?$/i.test(b.image)
+  &&!((b.id==='opening'&&b.image==='assets/banner-opening.webp'&&b.alt==='Online ordering coming soon'&&!b.link)
+  ||(b.id==='progress'&&b.image==='assets/banner-progress.webp'&&b.alt==='Work in progress'&&!b.link)));
+}
 function bannerSlides(promotions,isMobile){
- const brand={image:'assets/gp-default-banner.png',alt:'GPSTORE'};
+ const brand={image:'assets/gp-default-banner.png',alt:'GPSTORE',builtIn:true};
  if(isMobile)return promotions.length?promotions:[brand];
  const filler={...brand,filler:true};
  return [promotions[1]||filler,promotions[0]||brand,promotions[2]||filler,...promotions.slice(3)];
 }
 function slider(){
- const promotions=(state.banners||[]).filter(b=>b.active!==false&&!((b.id==='opening'&&b.image==='assets/banner-opening.webp'&&b.alt==='Online ordering coming soon'&&!b.link)||(b.id==='progress'&&b.image==='assets/banner-progress.webp'&&b.alt==='Work in progress'&&!b.link)));
- const track=$('slider'),dots=$('dots'),mobile=matchMedia('(max-width:800px)');
- const step=()=>{const items=track.children;return items.length>1?items[1].offsetLeft-items[0].offsetLeft:track.clientWidth};
+ let promotions=activePromotions(state.banners);
+ const track=$('slider'),dots=$('dots'),mobileMedia=matchMedia(mobileBannerQuery),isMobile=()=>isMobileBannerLayout(mobileMedia,navigator);
+ const visible=()=>[...track.children].filter(el=>!el.hidden&&getComputedStyle(el).display!=='none');
+ const step=()=>{const items=visible();return items.length>1?items[1].offsetLeft-items[0].offsetLeft:track.clientWidth};
  const last=()=>Math.max(0,Math.ceil((track.scrollWidth-track.clientWidth)/Math.max(1,step())-.01));
  function sync(){const active=Math.min(last(),Math.round(track.scrollLeft/Math.max(1,step())));[...dots.children].forEach((b,i)=>{b.classList.toggle('active',i===active);b.setAttribute('aria-current',i===active?'true':'false')})}
  function layout(){const n=last()+1;dots.innerHTML=Array.from({length:n},(_,i)=>'<button type="button" data-slide="'+i+'" aria-label="Show banner group '+(i+1)+'"></button>').join('');dots.hidden=n===1;sync()}
+ let renderedMobile=null;
  function render(){
-  const slides=bannerSlides(promotions,mobile.matches);
-  track.innerHTML=slides.map((b,i)=>'<div class="banner-slide'+(b.filler?' banner-filler':'')+'"'+(b.filler?' aria-hidden="true"':'')+'>'+(b.link?'<a href="'+esc(b.link)+'">':'')+'<img src="'+esc(imageUrl(b.image))+'" alt="'+esc(b.filler?'':b.alt)+'" width="1795" height="876" '+(i<(mobile.matches?1:3)?'fetchpriority="high"':'loading="lazy"')+'>'+(b.link?'</a>':'')+'</div>').join('');
+  const mobile=isMobile(),hasPromotions=promotions.length>0;
+  renderedMobile=mobile;
+  track.classList.toggle('banner-mobile-layout',mobile);
+  track.dataset.hasPromotions=String(hasPromotions);
+  const slides=bannerSlides(promotions,mobile);
+  track.innerHTML=slides.map((b,i)=>'<div class="banner-slide'+(b.builtIn?' banner-default':'')+(b.filler?' banner-filler':'')+'"'+(b.filler?' aria-hidden="true"':'')+'>'+(b.link?'<a href="'+esc(b.link)+'">':'')+'<img src="'+esc(imageUrl(b.image))+'" alt="'+esc(b.filler?'':b.alt)+'" width="1795" height="876" '+(i<(mobile?1:3)?'fetchpriority="high"':'loading="lazy"')+'>'+(b.link?'</a>':'')+'</div>').join('');
   track.setAttribute('aria-busy','false');
+  $('promoBanners').hidden=false;
   track.scrollLeft=0;layout();
  }
  const go=i=>track.scrollTo({left:Math.max(0,Math.min(last(),i))*step(),behavior:scrollBehavior()});
  dots.onclick=e=>{const b=e.target.closest('[data-slide]');if(b)go(Number(b.dataset.slide))};
  track.addEventListener('scroll',sync,{passive:true});
  track.addEventListener('keydown',e=>{if(e.target===track&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();go(Math.round(track.scrollLeft/Math.max(1,step()))+(e.key==='ArrowRight'?1:-1))}});
- mobile.addEventListener('change',render);enableMouseDrag(track,step);render();
- if(typeof ResizeObserver!=='undefined')new ResizeObserver(layout).observe(track);
+ function onLayoutChange(){if(isMobile()!==renderedMobile)render();else layout()}
+ if(mobileMedia.addEventListener)mobileMedia.addEventListener('change',onLayoutChange);else mobileMedia.addListener(onLayoutChange);
+ window.addEventListener('resize',onLayoutChange,{passive:true});
+ enableMouseDrag(track,step);render();
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(onLayoutChange).observe(track);
+ // Reuse the carousel when a reopened mobile homepage receives fresh admin data.
+ return rows=>{const next=activePromotions(rows);if(JSON.stringify(next)!==JSON.stringify(promotions)){promotions=next;render()}};
+}
+let updateHomeBanners=null;
+let homeBannerInitialDone=false,homeBannerRefreshPending=false,lastHomeBannerRefresh=0;
+async function refreshHomeBanners(){
+ if(!homeBannerInitialDone||document.hidden||homeBannerRefreshPending||Date.now()-lastHomeBannerRefresh<1500)return;
+ homeBannerRefreshPending=true;lastHomeBannerRefresh=Date.now();
+ try{
+  const latest=await api('/api/store');
+  if(!Array.isArray(latest.banners))return;
+  state.banners=latest.banners;
+  if(updateHomeBanners)updateHomeBanners(latest.banners);else updateHomeBanners=slider();
+ }catch{}finally{homeBannerRefreshPending=false}
 }
 
 // The embed URL is constructed from a validated shortcode, never arbitrary HTML.
@@ -326,19 +360,22 @@ function order(){let lines=params.get('cart')==='1'?bag.map(x=>({...x})):[{produ
 async function main(){
  try{
   state=await api('/api/store');
-  if(page==='home'){slider();categories();renderReels();const offers=state.products.filter(p=>offered(p)&&productAvailability(p));if(offers.length){$('homeOffers').hidden=false;productCards(offers.slice(0,8))}}
+  if(page==='home'){updateHomeBanners=slider();lastHomeBannerRefresh=Date.now();categories();renderReels();const offers=state.products.filter(p=>offered(p)&&productAvailability(p));if(offers.length){$('homeOffers').hidden=false;productCards(offers.slice(0,8))}}
   if(page==='catalog')renderCatalog();
   if(page==='category'){renderCategory();$('categoryReady').hidden=false}
   if(page==='product')detail();if(page==='cart')cart();if(page==='order')order();if(page==='offers')renderOffers();
  }catch(e){
-  if(page==='home'&&$('slider').getAttribute('aria-busy')==='true')slider();
+  // Never guess that there are no active banners when the public API is unavailable.
+  if(page==='home'&&!updateHomeBanners){$('promoBanners').hidden=true;$('slider').setAttribute('aria-busy','false');}
   const container=$('categories');if(container){container.replaceChildren();container.setAttribute('aria-busy','false')}
   $('loadError').hidden=false;$('loadError').textContent='Unable to load store. '+e.message;
  }finally{
+  if(page==='home')homeBannerInitialDone=true;
   if(page==='category'){$('categoryLoading').hidden=true;$('categoryPage').setAttribute('aria-busy','false')}
  }
 }
 main();
+if(page==='home'){window.addEventListener('focus',refreshHomeBanners);document.addEventListener('visibilitychange',refreshHomeBanners);window.addEventListener('pageshow',e=>{if(e.persisted)refreshHomeBanners()})}
 if(['product','cart'].includes(page)){let polling=false;async function refreshStock(){if(document.hidden||polling)return;polling=true;try{const latest=await api('/api/store');const key=page==='product'?params.get('item'):null;const old=key?state.products.find(p=>p.id===key):state.products;const fresh=key?latest.products.find(p=>p.id===key):latest.products;const changed=JSON.stringify(old)!==JSON.stringify(fresh)||(key&&JSON.stringify(state.policies)!==JSON.stringify(latest.policies));state=latest;if(changed){if(page==='product')detail();else cart()}}catch{}finally{polling=false}}setInterval(refreshStock,15000);document.addEventListener('visibilitychange',refreshStock)}
 
 

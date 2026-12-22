@@ -487,3 +487,15 @@ body[data-page="product"] .inner-page{max-width:none;width:100%;padding-inline:c
 .reel-dialog::-webkit-scrollbar-thumb{background:#f10306;border-radius:10px}
 .reel-dialog::-webkit-scrollbar-track{background:transparent}
 @media(hover:hover){.reel-open:hover .reel-label{background:#d80003}}
+
+/* Touch-only phones and tablets use the mobile banner row even in landscape or
+   desktop-site mode. Built-in banners can only appear when no promotion exists. */
+.banner-slider.banner-mobile-layout{gap:0}
+.banner-slider.banner-mobile-layout>.banner-slide{flex-basis:100%;border-radius:9px}
+.banner-slider.banner-mobile-layout[data-has-promotions="true"]>.banner-default{display:none!important}
+@media(max-width:800px),(hover:none) and (pointer:coarse){
+ .banner-slider{gap:0}
+ .banner-slider>.banner-slide{flex-basis:100%;border-radius:9px}
+ .banner-slider[data-has-promotions="true"]>.banner-default{display:none!important}
+ .banner-slider>.banner-filler{display:none!important}
+}
