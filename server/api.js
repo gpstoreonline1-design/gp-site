@@ -1,7 +1,7 @@
 import {isProductImage,isReviewImage} from './product-images.js';
 import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale,demoAssets,demoNames,isDemoProduct} from './logic.js';
 
-const sections=['categories','products','policies','banners','offers','orders'];
+const sections=['categories','products','policies','banners','offers','reels','orders'];
 const publicSections=sections.filter(s=>s!=='orders');
 const enc=new TextEncoder(), hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',typeof s==='string'?enc.encode(s):s));
@@ -303,7 +303,7 @@ export async function handle(req,env){
   const {state,version}=await snapshot(db,true);
   if(path==='/api/admin/data'&&method==='GET'){
    const products=state.products.filter(p=>!isDemoProduct(p)),ids=new Set(products.map(p=>p.id));
-   return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,reviewToken,reviews,...o})=>o)});
+   return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,reels:state.reels,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,reviewToken,reviews,...o})=>o)});
   }
   if(method==='GET')fail('Unknown action',404);
   const after=structuredClone(state),b=method==='DELETE'?{}:await readBody(req);
@@ -338,7 +338,7 @@ export async function handle(req,env){
     const product=find(after,'products',m[1]);if(!product||isDemoProduct(product))fail('Product not found',404);
     if(typeof b.trending!=='boolean')fail('Invalid trending selection');
     product.trending=b.trending;result={id:product.id,trending:product.trending};
-   }else if((m=path.match(/^\/api\/admin\/(products|categories|policies|banners|offers)(?:\/([\w-]+))?$/))){
+   }else if((m=path.match(/^\/api\/admin\/(products|categories|policies|banners|offers|reels)(?:\/([\w-]+))?$/))){
     const [,c,id]=m,current=id?find(after,c,id):null;if(id&&!current)fail('Item not found',404);
     if((method==='POST'&&!id)||(method==='PUT'&&id)){
      if(c==='products')validateProductImages(b);

@@ -34,10 +34,18 @@ If deploying a new database instead, use the D1 Dashboard Console to execute 000
 
 - Official Instagram: https://www.instagram.com/gpstore.in/
 - Order and contact WhatsApp: +91 94006 49499
-- Red GP banner: assets/gp-default-banner.png, permanently displayed on the homepage.
-- Optional promotions can be created separately through the Banners section.
+- Red GP banner: assets/gp-default-banner.png, shown first in the top carousel.
+- Admin Banners are added to that carousel. Desktop shows three side-by-side; empty desktop slots use the default banner. Mobile displays a single banner at a time.
 - All active categories remain visible when empty. Categories default to available items; choose All items to see sold-out items.
 - Admin can add/edit/delete categories, replace or remove their photos, and manage products, offers, inventory, promotional banners, product policies, and enquiries. The fixed brand contacts are not editable through admin.
+
+## Instagram Reels and related products update
+
+No new D1 migration or database reset is needed. Reel entries are stored in the already existing records table under the reels section. Deploy the static and server files together.
+
+In the admin panel, open Instagram Reels, paste a public Instagram Reel link, optionally add a title and a portrait cover image, set its sort order and visibility, and save. Edit, hide or delete entries from the same section. The homepage section remains hidden until at least one visible Reel is saved. Visitors can browse portrait Reel cards horizontally: a centered card with neighboring cards peeking in on mobile, and five full cards at a time on desktop. Tap/click a card to open the Instagram embed and use the fallback View on Instagram link if playback is restricted. Instagram controls embedding and playback for private, deleted, restricted or login-required Reels; a custom cover photo can ensure the preview card remains visually useful.
+
+Product details show up to ten random distinct in-stock products from the same category, then a red Explore more catalogue card linking to catalog.html, even if no related items are available.
 
 ## Before launch
 

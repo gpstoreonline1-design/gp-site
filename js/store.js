@@ -1,6 +1,6 @@
 'use strict';
 const page=document.body.dataset.page, params=new URLSearchParams(location.search||location.hash.split('?')[1]||'');
-let state={categories:[],products:[],policies:[],banners:[],offers:[]},bag=[],selection=null;
+let state={categories:[],products:[],policies:[],banners:[],offers:[],reels:[]},bag=[],selection=null;
 try{const x=JSON.parse(localStorage.getItem('gpstore-bag-v2')||'[]');if(Array.isArray(x))bag=x.filter(l=>l&&typeof l.productId==='string'&&typeof l.variantId==='string'&&Number.isInteger(l.qty)&&l.qty>0&&l.qty<=99)}catch{}
 const findProduct=id=>state.products.find(p=>p.id===id);
 const isTrending=p=>p.trending===true||(p.trending==null&&p.category==='trending');
@@ -38,29 +38,83 @@ function categories(){
  // A removed or invalid photo falls back to a neutral illustration, not a broken image.
  container.querySelectorAll('img.category-image').forEach(image=>{function fallback(){const placeholder=document.createElement('span');placeholder.className='category-image category-placeholder';placeholder.setAttribute('aria-hidden','true');placeholder.innerHTML=svg('box');image.replaceWith(placeholder)}image.addEventListener('error',fallback,{once:true});if(image.complete&&!image.naturalWidth)fallback()});
 }
+const scrollBehavior=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+// Native touch swipes, plus click-and-drag with a desktop mouse.
+function enableMouseDrag(track,step){
+ let gesture=null,suppressClick=false;
+ track.addEventListener('pointerdown',e=>{
+  if(e.pointerType!=='mouse'||e.button!==0)return;
+  suppressClick=false;gesture={id:e.pointerId,x:e.clientX,left:track.scrollLeft,dragging:false};
+ });
+ track.addEventListener('pointermove',e=>{
+  if(!gesture||gesture.id!==e.pointerId||!(e.buttons&1))return;
+  const dx=e.clientX-gesture.x;
+  if(!gesture.dragging&&Math.abs(dx)<7)return;
+  if(!gesture.dragging){gesture.dragging=true;track.classList.add('mouse-dragging');track.setPointerCapture(e.pointerId)}
+  e.preventDefault();track.scrollLeft=gesture.left-dx;
+ });
+ const finish=e=>{
+  if(!gesture||gesture.id!==e.pointerId)return;
+  if(gesture.dragging){suppressClick=true;track.classList.remove('mouse-dragging');const size=Math.max(1,step());track.scrollTo({left:Math.round(track.scrollLeft/size)*size,behavior:scrollBehavior()});}
+  gesture=null;
+ };
+ track.addEventListener('pointerup',finish);track.addEventListener('pointercancel',finish);
+ track.addEventListener('lostpointercapture',finish);
+ track.addEventListener('dragstart',e=>e.preventDefault());
+ track.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();suppressClick=false}},true);
+}
 function slider(){
- const slides=state.banners.filter(b=>!((b.id==='opening'&&b.image==='assets/banner-opening.webp'&&b.alt==='Online ordering coming soon'&&!b.link)||(b.id==='progress'&&b.image==='assets/banner-progress.webp'&&b.alt==='Work in progress'&&!b.link))),s=$('slider'),dots=$('dots'),n=slides.length;
- const promotion=$('promoBanners');promotion.hidden=!n;
- if(!n)return;
- const repeat=n>1?5:1,center=n>1?2*n:0;
- s.classList.toggle('single-banner',n===1);
- s.setAttribute('tabindex','0');s.setAttribute('aria-label','Sliding store banners');
- s.innerHTML=Array.from({length:repeat*n},(_,i)=>{const b=slides[i%n];return '<div class="banner-slide">'+(b.link?'<a href="'+esc(b.link)+'">':'')+'<img src="'+esc(imageUrl(b.image))+'" alt="'+esc(b.alt)+'" '+(i>=center&&i<center+3?'fetchpriority="high"':'loading="lazy"')+'>'+(b.link?'</a>':'')+'</div>'}).join('');
- dots.innerHTML=slides.map((_,i)=>'<button aria-label="Banner '+(i+1)+'" data-slide="'+i+'" type="button"></button>').join('');
- dots.hidden=n===1;
- const buttons=[...dots.children],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
- let active=0,settleTimer,position=center;
- const step=()=>s.children.length>1?s.children[1].offsetLeft-s.children[0].offsetLeft:s.clientWidth;
- const mod=i=>((i%n)+n)%n;
- function sync(i){active=mod(i);buttons.forEach((b,j)=>{b.classList.toggle('active',active===j);b.setAttribute('aria-current',active===j?'true':'false')})}
- function jump(i){position=i;s.scrollLeft=step()*i;sync(i)}
- function go(i){if(n===1)return;position=i;s.scrollTo({left:step()*i,behavior:reduced?'auto':'smooth'});sync(i)}
- function snapBack(){const i=Math.round(s.scrollLeft/Math.max(1,step()));position=i;sync(i);if(n>1&&(i<center||i>=center+n))jump(center+mod(i))}
- s.addEventListener('scroll',()=>{const i=Math.round(s.scrollLeft/Math.max(1,step()));sync(i);clearTimeout(settleTimer);settleTimer=setTimeout(snapBack,160)},{passive:true});
- dots.onclick=e=>{const b=e.target.closest('[data-slide]');if(b)go(center+Number(b.dataset.slide))};
- s.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(position+(e.key==='ArrowRight'?1:-1))}});
- jump(center);requestAnimationFrame(()=>jump(center));
- if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(()=>jump(center+active));observer.observe(s)}
+ const brand={image:'assets/gp-default-banner.png',alt:'GPSTORE'};
+ const promotions=(state.banners||[]).filter(b=>!((b.id==='opening'&&b.image==='assets/banner-opening.webp'&&b.alt==='Online ordering coming soon'&&!b.link)||(b.id==='progress'&&b.image==='assets/banner-progress.webp'&&b.alt==='Work in progress'&&!b.link)));
+ const slides=[brand,...promotions],track=$('slider'),dots=$('dots'),mobile=matchMedia('(max-width:800px)');
+ while(slides.length<3)slides.push({...brand,filler:true});
+ track.innerHTML=slides.map((b,i)=>'<div class="banner-slide'+(b.filler?' banner-filler':'')+'"'+(b.filler?' aria-hidden="true"':'')+'>'+(b.link?'<a href="'+esc(b.link)+'">':'')+'<img src="'+esc(imageUrl(b.image))+'" alt="'+esc(b.filler?'':b.alt)+'" width="1795" height="876" '+(i<3?'fetchpriority="high"':'loading="lazy"')+'>'+(b.link?'</a>':'')+'</div>').join('');
+ const visible=()=>[...track.children].filter(el=>!mobile.matches||!el.classList.contains('banner-filler'));
+ const step=()=>{const items=visible();return items.length>1?items[1].offsetLeft-items[0].offsetLeft:track.clientWidth};
+ const last=()=>Math.max(0,Math.ceil((track.scrollWidth-track.clientWidth)/Math.max(1,step())-.01));
+ function sync(){const active=Math.min(last(),Math.round(track.scrollLeft/Math.max(1,step())));[...dots.children].forEach((b,i)=>{b.classList.toggle('active',i===active);b.setAttribute('aria-current',i===active?'true':'false')})}
+ function layout(){const n=last()+1;dots.innerHTML=Array.from({length:n},(_,i)=>'<button type="button" data-slide="'+i+'" aria-label="Show banner group '+(i+1)+'"></button>').join('');dots.hidden=n===1;sync()}
+ const go=i=>track.scrollTo({left:Math.max(0,Math.min(last(),i))*step(),behavior:scrollBehavior()});
+ dots.onclick=e=>{const b=e.target.closest('[data-slide]');if(b)go(Number(b.dataset.slide))};
+ track.addEventListener('scroll',sync,{passive:true});
+ track.addEventListener('keydown',e=>{if(e.target===track&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();go(Math.round(track.scrollLeft/Math.max(1,step()))+(e.key==='ArrowRight'?1:-1))}});
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(layout).observe(track);
+ mobile.addEventListener('change',layout);enableMouseDrag(track,step);layout();
+}
+
+// The embed URL is constructed from a validated shortcode, never arbitrary HTML.
+const reelCode=r=>String(r.shortcode||'').match(/^[A-Za-z0-9_-]{1,100}$/)?.[0]||'';
+const reelUrl=r=>'https://www.instagram.com/reel/'+reelCode(r)+'/';
+function reelEmbed(r,title,preview=false){
+ return '<iframe class="'+(preview?'reel-preview-frame':'reel-player-frame')+'" src="'+reelUrl(r)+'embed/" title="'+esc(title)+'" '+(preview?'loading="lazy" tabindex="-1" aria-hidden="true"':'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen')+' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+}
+function playReel(r){
+ const dialog=document.createElement('dialog');dialog.className='reel-dialog';dialog.setAttribute('aria-label',r.title||'Instagram Reel');
+ dialog.innerHTML='<div class="reel-dialog-heading"><h2>'+esc(r.title||'Instagram Reel')+'</h2><button type="button" class="reel-close" aria-label="Close reel">'+svg('close')+'</button></div><div class="reel-player">'+reelEmbed(r,r.title||'Instagram Reel')+'</div><a class="reel-external" href="'+reelUrl(r)+'" target="_blank" rel="noopener noreferrer">View on Instagram '+svg('upRight')+'</a>';
+ document.body.append(dialog);dialog.querySelector('.reel-close').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+}
+function renderReels(){
+ const reels=(state.reels||[]).filter(reelCode),section=$('homeReels');if(!reels.length)return;
+ section.hidden=false;const track=$('reelTrack'),buttons=[...section.querySelectorAll('[data-direction]')];
+ buttons[0].innerHTML=svg('arrow');buttons[0].classList.add('reel-prev');buttons[1].innerHTML=svg('arrow');
+ track.innerHTML=reels.map((r,i)=>'<article class="reel-card"><div class="reel-visual">'+(r.image?'<img src="'+esc(imageUrl(r.image))+'" alt="" loading="lazy">':reelEmbed(r,r.title||'Instagram Reel '+(i+1),true))+'</div><button class="reel-open" type="button" data-reel="'+i+'" aria-label="Play '+esc(r.title||'Instagram Reel '+(i+1))+'"><span class="reel-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="reel-label"><img src="'+esc(imageUrl('assets/instagram-logo.svg'))+'" alt=""><span>'+esc(r.title||'Watch Reel')+'</span></span></button></article>').join('');
+ const cards=[...track.querySelectorAll('.reel-card')];
+ const step=()=>cards.length>1?cards[1].offsetLeft-cards[0].offsetLeft:cards[0].offsetWidth;
+ function sync(){
+  buttons[0].disabled=track.scrollLeft<=2;buttons[1].disabled=track.scrollLeft+track.clientWidth>=track.scrollWidth-2;
+  let closest=0,distance=Infinity;const center=track.getBoundingClientRect().left+track.clientWidth/2;
+  cards.forEach((c,i)=>{const rect=c.getBoundingClientRect();const d=Math.abs(rect.left+rect.width/2-center);if(d<distance){distance=d;closest=i}});
+  cards.forEach((c,i)=>c.classList.toggle('is-centered',i===closest));
+ }
+ function move(direction){track.scrollBy({left:direction*step(),behavior:scrollBehavior()})}
+ enableMouseDrag(track,step);
+ buttons.forEach(b=>b.onclick=()=>move(Number(b.dataset.direction)));
+ track.addEventListener('scroll',sync,{passive:true});
+ track.addEventListener('keydown',e=>{if(e.target===track&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}});
+ track.onclick=e=>{const b=e.target.closest('[data-reel]');if(b)playReel(reels[Number(b.dataset.reel)])};
+ // Fit the official embed into narrow 9:16 preview cards without cropping its width.
+ function fit(){cards.forEach(c=>{const box=c.querySelector('.reel-visual'),frame=box.querySelector('iframe');if(frame){const width=Math.max(326,box.clientWidth);frame.style.width=width+'px';frame.style.height=width*16/9+'px';frame.style.transform='scale('+box.clientWidth/width+')'}});sync()}
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(track);fit();
 }
 
 function offered(p){return p.type==='simple'?p.price<p.regularPrice:p.variants.some(v=>v.price<v.regularPrice)}
@@ -169,9 +223,10 @@ $('productContent').innerHTML='<a class="back-link" href="'+catUrl(p.category)+'
 renderProductReviews(p);
 const related=state.products.filter(item=>item.id!==p.id&&item.category===p.category&&productAvailability(item));
 for(let i=related.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[related[i],related[j]]=[related[j],related[i]]}
-if(related.length){
+{
  const section=document.createElement('section');section.className='related-section';section.innerHTML='<div class="related-heading"><h2>You may also like</h2><div class="related-controls"><button type="button" aria-label="Previous products" data-direction="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m15 5-7 7 7 7"/></svg></button><button type="button" aria-label="Next products" data-direction="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 5 7 7-7 7"/></svg></button></div></div><div class="related-track" tabindex="0" aria-label="Related products"></div>';
- $('productContent').append(section);const track=section.querySelector('.related-track');productCards(related.slice(0,12),'',track);
+ $('productContent').append(section);const track=section.querySelector('.related-track');if(related.length)productCards(related.slice(0,10),'',track);
+ track.insertAdjacentHTML('beforeend','<a class="explore-catalogue" href="catalog.html"><span>Explore more catalogue</span><span class="explore-catalogue-arrow">'+svg('upRight')+'</span></a>');
  const buttons=section.querySelectorAll('button[data-direction]');const sync=()=>{buttons[0].disabled=track.scrollLeft<=2;buttons[1].disabled=track.scrollLeft+track.clientWidth>=track.scrollWidth-2};
  buttons.forEach(b=>b.onclick=()=>track.scrollBy({left:Number(b.dataset.direction)*Math.max(1,track.clientWidth*.85),behavior:'smooth'}));track.addEventListener('scroll',sync,{passive:true});if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(()=>{if(!section.isConnected){observer.disconnect();return}sync()});observer.observe(track)}requestAnimationFrame(sync);
 }
@@ -189,7 +244,7 @@ function order(){let lines=params.get('cart')==='1'?bag.map(x=>({...x})):[{produ
 async function main(){
  try{
   state=await api('/api/store');
-  if(page==='home'){slider();categories();const offers=state.products.filter(p=>offered(p)&&productAvailability(p));if(offers.length){$('homeOffers').hidden=false;productCards(offers.slice(0,8))}}
+  if(page==='home'){slider();categories();renderReels();const offers=state.products.filter(p=>offered(p)&&productAvailability(p));if(offers.length){$('homeOffers').hidden=false;productCards(offers.slice(0,8))}}
   if(page==='catalog')renderCatalog();
   if(page==='category'){renderCategory();$('categoryReady').hidden=false}
   if(page==='product')detail();if(page==='cart')cart();if(page==='order')order();if(page==='offers')renderOffers();
