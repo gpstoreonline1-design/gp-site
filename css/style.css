@@ -503,3 +503,33 @@ body[data-page="product"] .inner-page{max-width:none;width:100%;padding-inline:c
 /* Traits Global only: use the supplied white logo on a black sponsor card. */
 .sponsor-card-tgs{background:#000}
 .sponsor-card-tgs img{width:min(120%,436px);height:auto;transform:translate(-4.736%,-9.255%)}
+
+/* Checkout submission and confirmation. */
+.order-form .primary[aria-busy="true"]{opacity:.82;gap:9px;cursor:wait}
+.order-spinner{width:18px;height:18px;border:2px solid #ffffff70;border-top-color:white;border-radius:50%;animation:orderSpin .7s linear infinite;flex:none}
+@keyframes orderSpin{to{transform:rotate(360deg)}}
+.order-success{max-width:530px;margin:18px auto 0;padding:clamp(24px,5vw,44px);border-radius:24px;background:#fff;text-align:center;box-shadow:0 12px 50px #1700000d;animation:orderReveal .48s ease-out both}
+.order-success-art{position:relative;width:144px;height:144px;margin:0 auto 20px;display:grid;place-items:center;isolation:isolate}
+.success-check{width:94px;height:94px;border-radius:50%;display:grid;place-items:center;background:#f10306;color:white;box-shadow:0 10px 26px #f1030630;animation:orderPop .55s cubic-bezier(.22,1.45,.55,1) both}
+.success-check svg{width:57px;height:57px}
+.success-check path{stroke-dasharray:48;stroke-dashoffset:48;animation:orderDraw .42s .22s ease forwards}
+.success-ring{position:absolute;inset:13px;border:1px solid #f1030640;border-radius:50%;z-index:-1;animation:orderRing 1s .12s ease-out both}
+.success-ring.outer{inset:0;border-color:#f103061e;animation-delay:.25s}
+.success-dot{position:absolute;width:7px;height:7px;border-radius:50%;background:#f10306;animation:orderDot .66s .28s ease-out both}
+.dot-a{top:13px;left:21px}.dot-b{top:7px;right:30px;background:#ff9a91}.dot-c{bottom:16px;left:13px;background:#ff9a91}.dot-d{bottom:13px;right:13px}
+.order-success h1{font-size:clamp(29px,6vw,42px);margin:0 0 12px;outline:none;letter-spacing:-.045em}
+.order-success>p{line-height:1.6;color:#646464;font-size:15px;margin:0 0 18px}
+.success-receipt{text-align:left;padding:16px;background:#f6f5f3;border-radius:12px;display:grid;gap:14px;margin:24px 0 20px}
+.success-receipt>div{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px}
+.success-receipt span{color:#686868}
+.success-receipt strong{overflow-wrap:anywhere;text-align:right}
+.order-success .primary{width:100%;margin:0;background:#f10306;justify-content:center;gap:10px}
+.order-success .primary svg{width:19px;height:19px}
+.order-success .success-redirect{font-size:12px;margin:12px 0 16px}
+.success-shopping{display:inline-block;font-size:14px;font-weight:700;padding:8px}
+@keyframes orderReveal{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes orderPop{from{opacity:0;transform:scale(.55)}to{opacity:1;transform:scale(1)}}
+@keyframes orderDraw{to{stroke-dashoffset:0}}
+@keyframes orderRing{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
+@keyframes orderDot{from{opacity:0;transform:scale(0) translateY(12px)}to{opacity:1;transform:scale(1) translateY(0)}}
+@media(prefers-reduced-motion:reduce){.order-success,.success-check,.success-ring,.success-dot,.order-spinner{animation:none}.success-check path{animation:none;stroke-dashoffset:0}}

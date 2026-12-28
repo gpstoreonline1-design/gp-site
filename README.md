@@ -1,6 +1,6 @@
 # GPSTORE — browser-only Cloudflare deployment
 
-The nine main HTML pages are at the project root. Shared CSS, JS, images, backend and database files are organized by folder. The supplied red GP brand banner, Instagram link, WhatsApp number and founder details are fixed in source code and are not editable from admin.
+The ten main HTML pages are at the project root. Shared CSS, JS, images, backend and database files are organized by folder. The supplied red GP brand banner, Instagram link, WhatsApp number and founder details are fixed in source code and are not editable from admin.
 
 ## Your existing Cloudflare database
 
@@ -77,3 +77,12 @@ Every full homepage load or refresh shows the branded, full-screen launch page a
 Sign in to the existing admin panel and choose **Analytics**. Select a year and refresh for the latest monthly delivered sales, quantities, order counts, average order value and current open orders. Monthly assignment uses the delivered timestamp (legacy fallback to updated/created date) in Indian Standard Time. Delivered order gross sales use the saved final slip amount when present, otherwise the original enquiry total. Unconfirmed, shipped, and cancelled orders are excluded from sales; actual payments, expenses, refunds and net profit are not tracked by the existing store.
 
 Deleting a delivered enquiry now retains an anonymous sales record (reference, delivery date, quantity, final amount) in the existing records table; no customer name, address or phone is retained in that archive. Previously deleted orders cannot be recovered through this update. No new D1 migration or database reset is necessary. Deploy the full source including server and static files together.
+
+
+## Order placement animation and tracking links
+
+After **Place order**, checkout displays a submitting animation, then an animated acknowledgement once the enquiry is saved successfully; the existing WhatsApp handoff occurs after a short delay (a manual WhatsApp button is also available). Customers still need to send their enquiry and wait for GPSTORE to confirm it.
+
+In Admin → Enquiries, confirm an order. Use **Tracking link** on its card or detail page to view its private URL, copy it, open a preview, or share it with the customer's WhatsApp. Existing confirmed, shipped and delivered orders also have the button; their individual tracking credentials are generated on first use. The same link displays current status as the admin updates it to Shipped, Delivered, or Cancelled. Each link is reusable until the underlying enquiry is deleted. The tracking page refreshes every 30 seconds while visible, or on demand. It shows the stored ordered items, quantities, prices, subtotal and final slip amount when set, but does not disclose the customer's name, phone, address or note. Share the link only with the intended customer. This is store-managed order tracking, not carrier GPS tracking.
+
+No new D1 migration or database reset is required. The tracking secret is stored in the existing private order record. Deploy the full source, then build with the existing npm run build / dist setup. To keep a customer's tracking link working, retain their resolved enquiry; deleting it disables the link.

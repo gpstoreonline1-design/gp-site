@@ -15,6 +15,14 @@ const owner=env=>({id:'owner',name:'Store administrator',username:env.ADMIN_USER
 const tokenFrom=req=>req.headers.get('Cookie')?.match(/(?:^|;\s*)gp_admin=([a-f0-9]{64})(?:;|$)/)?.[1]||'';
 const statusTransitions={pending:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['delivered','cancelled'],delivered:[],cancelled:[]};
 const whatsapp='919400649499';
+const trackingToken=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+const validTrackingToken=t=>typeof t==='string'&&/^[a-f0-9]{64}$/.test(t);
+const trackable=o=>['confirmed','shipped','delivered'].includes(o.status)||(o.status==='cancelled'&&validTrackingToken(o.trackingToken));
+function publicTracking(o){
+ return {reference:o.reference,status:o.status,createdAt:o.createdAt,updatedAt:o.updatedAt||o.deliveredAt||o.createdAt,
+  lines:o.lines.map(({name,option,qty,price,subtotal})=>({name,option:option||'',qty,price,subtotal})),
+  total:o.total,finalAmount:o.slipAmount??null};
+}
 // One-time additive repair for stores that did not run migration 0003.
 // The durable marker prevents a deliberately deleted Equipment category from reappearing.
 async function ensureEquipment(db){
@@ -247,6 +255,17 @@ export async function handle(req,env){
     try{await commit(db,state,after,version);return json({reference:o.reference,total:o.total,whatsappUrl:whatsappLink(o)},201)}catch(e){if(e.status!==409||attempt===2)throw e}
    }
   }
+  // A tracking link is a private, reusable capability; never look up an order
+  // by its short public reference or include recipient information in this response.
+  if(path==='/api/tracking/open'&&method==='POST'){
+   await rateLimit(db,req,'tracking-open',180,600);
+   const b=await readBody(req);
+   if(typeof b.id!=='string'||!/^[-\w]{1,100}$/.test(b.id)||!validTrackingToken(b.token))fail('Tracking link is invalid or no longer available.',404);
+   const row=await sql(db,"SELECT data FROM records WHERE section='orders' AND id=?",b.id).first();
+   const o=row&&JSON.parse(row.data);
+   if(!o||!trackable(o)||!validTrackingToken(o.trackingToken)||!await secretEqual(o.trackingToken,b.token))fail('Tracking link is invalid or no longer available.',404);
+   return json(publicTracking(o));
+  }
   // Former delivery-review endpoints are retired. Old records stay private.
   if(path==='/api/reviews/open'||path==='/api/reviews/submit')fail('Order review links have been retired. Ask GPSTORE for a product review link.',410);
   const reviewRoute=path.match(/^\/api\/product-reviews\/([\w-]+)$/);
@@ -305,13 +324,20 @@ export async function handle(req,env){
   if(path==='/api/admin/analytics'&&method==='GET')return json(makeAnalytics(state.orders,state.sales_history));
   if(path==='/api/admin/data'&&method==='GET'){
    const products=state.products.filter(p=>!isDemoProduct(p)),ids=new Set(products.map(p=>p.id));
-   return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,reels:state.reels,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,reviewToken,reviews,...o})=>o)});
+   return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,reels:state.reels,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,reviewToken,reviews,trackingToken,...o})=>({...o,hasTracking:validTrackingToken(trackingToken)}))});
   }
   if(method==='GET')fail('Unknown action',404);
   const after=structuredClone(state),b=method==='DELETE'?{}:await readBody(req);
   let result={ok:true};
   {let m;
    if(path.endsWith('/review-link'))fail('Order review links have been retired.',410);
+   else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/tracking-link$/))&&method==='POST'){
+    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
+    if(!trackable(o))fail('Confirm the order before sharing a tracking link.',409);
+    // Also handles already-confirmed orders created before this feature.
+    if(!validTrackingToken(o.trackingToken))o.trackingToken=trackingToken();
+    result={id:o.id,token:o.trackingToken};
+   }
    else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)\/slip$/))&&method==='PATCH'){
     const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
     o.shipping=shippingDetails(b);
@@ -326,8 +352,9 @@ export async function handle(req,env){
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='PATCH'){
     const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
     if(!statusTransitions[o.status]?.includes(b.status))fail('Invalid status change');
-    if(b.status==='confirmed'){const sale=stockSale(after,o.lines,true);o.lines.forEach((l,i)=>l.tracked=sale.lines[i].tracked)}
+    if(b.status==='confirmed'){const sale=stockSale(after,o.lines,true);o.lines.forEach((l,i)=>l.tracked=sale.lines[i].tracked);if(!validTrackingToken(o.trackingToken))o.trackingToken=trackingToken()}
     if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status))for(const l of o.lines){if(!l.tracked)continue;const p=find(after,'products',l.productId),v=l.variantId?p?.variants.find(v=>v.id===l.variantId):p;if(v)v.stock+=l.qty}
+    if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status)&&!validTrackingToken(o.trackingToken))o.trackingToken=trackingToken();
     o.status=b.status;o.updatedAt=new Date().toISOString();
     if(o.status==='delivered')o.deliveredAt=o.updatedAt;
     // Once the last open enquiry is resolved, remove archived demo product rows and offers.
