@@ -94,3 +94,20 @@
 .tracking-link-dialog input{margin:4px 0 16px}
 .tracking-link-dialog .button-row{align-items:center}
 .tracking-link-dialog .tracking-preview{padding:9px 10px;font-size:13px;font-weight:700;color:#171717;background:#eee;border-radius:8px}
+
+/* Separate order queues and fulfillment states. */
+.order-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}
+.order-filter-stat{text-align:left;min-width:0;cursor:pointer;background:#f6f6f6}
+.order-filter-stat small{display:block;line-height:1.3}
+.order-filter-stat[aria-pressed="true"]{box-shadow:inset 0 0 0 2px #ed0808;background:#fff1f0;color:#b60e0e}
+.status-tag.order-status-confirmed{background:#fff0ed;color:#a71c13}
+.status-tag.order-status-packed{background:#fef1cf;color:#855a00}
+.status-tag.order-status-shipped{background:#eaf0ff;color:#234eaf}
+.status-tag.order-status-delivered{background:#e2f7e8;color:#176537}
+.status-tag.order-status-returned,.status-tag.order-status-cancelled{background:#f0e6e5;color:#9e2924}
+.return-dialog h2{margin:0 0 12px}
+.return-dialog .return-check{align-items:flex-start;line-height:1.55;padding:14px;background:#f5f5f5;border-radius:9px;margin:18px 0}
+.return-dialog .return-check input{width:auto;flex:none;margin:3px 0 0;accent-color:#ed0808}
+.return-dialog .button-row{justify-content:flex-end}
+@media(max-width:480px){.order-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.return-dialog{padding:20px}}
+.order-filter-stat strong{display:block;font-size:25px;line-height:1.2;margin-top:7px;letter-spacing:-.03em}

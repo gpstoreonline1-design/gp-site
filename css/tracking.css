@@ -18,9 +18,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #f10306;outline-offset:3p
 .tracking-grid{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);gap:18px;align-items:start}
 .tracking-card{background:white;border-radius:18px;padding:24px;min-width:0;box-shadow:0 5px 20px #00000005}
 .status-hero{display:flex;align-items:flex-start;gap:14px;background:#fff0ef;border-radius:13px;padding:18px;color:#a90a0a}
-.status-hero.cancelled{background:#eee;color:#4a4a4a}
+.status-hero.cancelled,.status-hero.returned{background:#eee;color:#4a4a4a}
 .status-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#f10306;color:#fff;flex:none}
-.cancelled .status-icon{background:#666}
+.cancelled .status-icon,.returned .status-icon{background:#666}
 .status-icon svg{width:25px;height:25px}
 .status-kicker{font-size:11px;text-transform:uppercase;letter-spacing:.07em;font-weight:700}
 .status-hero h2{font-size:24px;line-height:1.15;letter-spacing:-.04em;margin:4px 0 7px;color:#171717}

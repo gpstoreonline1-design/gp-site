@@ -25,8 +25,12 @@ test('tracking page loads only credentials in hash, displays current status, ref
  vm.runInNewContext(source('js/tracking.js'),ctx);await new Promise(r=>setImmediate(r));
  assert.equal(interval,30000);assert.equal(calls[0][0],'/api/tracking/open');assert.equal(calls[0][1].cache,'no-store');
  assert.equal(els.trackingContent.hidden,false);assert.match(els.trackingContent.innerHTML,/Order confirmed/);assert.match(els.trackingContent.innerHTML,/\&lt;Product\&gt;/);assert.match(els.trackingContent.innerHTML,/Qty 2/);
+ o={...o,status:'packed'};await els.trackingRefresh.onclick();
+ assert.match(els.trackingContent.innerHTML,/Order packed/);assert.match(els.trackingContent.innerHTML,/awaiting shipment/);
  o={...o,status:'shipped',finalAmount:1050};await els.trackingRefresh.onclick();
  assert.match(els.trackingContent.innerHTML,/Order shipped/);assert.match(els.trackingContent.innerHTML,/Final amount/);
+ o={...o,status:'returned'};await els.trackingRefresh.onclick();
+ assert.match(els.trackingContent.innerHTML,/Order returned/);assert.doesNotMatch(els.trackingContent.innerHTML,/aria-current="step"/);
  status=404;o={error:'Tracking link is invalid or no longer available.'};await els.trackingRefresh.onclick();
  assert.equal(els.trackingContent.hidden,true);assert.equal(els.trackingContent.innerHTML,'');assert.match(els.trackingMessage.textContent,/invalid/);
 });

@@ -17,11 +17,12 @@ const entity=(c,id)=>list(c).find(x=>x.id===id);
 const img=(url,cls='thumb')=>'<img class="'+cls+'" src="'+esc(imageUrl(url))+'" alt="">';
 function status(message){$('status').hidden=false;$('status').textContent=message;clearTimeout(timer);timer=setTimeout(()=>$('status').hidden=true,4500)}
 async function refresh(){data=await api('/api/admin/data');user=data.user;$('currentUser').textContent=user.name+' · '+user.role}
-const tabs=[['analytics','Analytics'],['products','Products'],['add','Add product'],['trending','Trending Products'],['categories','Categories'],['policies','Product policies'],['offers','Offers'],['banners','Banners'],['reels','Instagram Reels'],['orders','Enquiries'],['reviews','Reviews']];
+let orderMutationBusy=false;
+const tabs=[['analytics','Analytics'],['products','Products'],['add','Add product'],['trending','Trending Products'],['categories','Categories'],['policies','Product policies'],['offers','Offers'],['banners','Banners'],['reels','Instagram Reels'],['enquiries','Enquiries'],['orders','Orders'],['reviews','Reviews']];
 function allowedTabs(){return tabs}
 function nav(){ $('nav').innerHTML=allowedTabs().map(([k,t])=>'<button type="button" data-view="'+k+'" class="'+(view===k?'active':'')+'">'+t+'</button>').join('') }
 function clearOrderLocation(){const url=new URL(location.href);if(url.searchParams.has('order')){url.searchParams.delete('order');history.replaceState(null,'',url.href)}}
-function switchView(v,id=null){if(uploadsPending){status('Wait for image uploads to finish');return}if(!allowedTabs().some(([k])=>k===v))return;orderFocus='';slipEditing=false;clearOrderLocation();view=v;edit=id;nav();render()}
+function switchView(v,id=null){if(orderMutationBusy){status('Wait for the order update to finish');return}if(uploadsPending){status('Wait for image uploads to finish');return}if(!allowedTabs().some(([k])=>k===v))return;if(v!==view&&['enquiries','orders'].includes(v)){orderSearch='';orderFilter='';orderFrom='';orderTo=''}orderFocus='';slipEditing=false;clearOrderLocation();view=v;edit=id;nav();render()}
 async function open(){await refresh();$('login').hidden=true;$('shell').hidden=false;const ref=new URLSearchParams(location.search).get('order');if(ref){try{focusOrder(ref);return}catch(e){switchView('orders');status(e.message);return}}switchView('products')}
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/login','POST',formData(e.target));await open()}catch(e){$('loginError').textContent=e.message}};
 $('logout').onclick=async()=>{try{await api('/api/logout','POST')}finally{location.reload()}};
@@ -89,7 +90,7 @@ function focusOrder(value,editing=false){
  const ref=q.match(/GP-[A-F0-9]{12}/i);if(ref)q=ref[0];
  const o=data.orders.find(o=>o.reference.toUpperCase()===q.toUpperCase()||o.id===q);
  if(!o)throw Error('Order not found. Scan a GPSTORE label or enter its GP reference.');
- orderFocus=o.id;slipEditing=editing;view='orders';edit=null;
+ if(view!==o.orderSection){orderSearch='';orderFilter='';orderFrom='';orderTo=''}orderFocus=o.id;slipEditing=editing;view=o.orderSection;edit=null;
  const url=new URL(location.href);url.searchParams.set('order',o.reference);history.replaceState(null,'',url.href);nav();render();
 }
 function slipRateMarkup(original,final){return Number(final)!==Number(original)?'<del class="slip-old-rate">'+money(original)+'</del> <strong class="slip-new-rate">'+money(final)+'</strong>':'<strong>'+money(original)+'</strong>'}
@@ -115,7 +116,46 @@ function customerMessages(){
  }
  search.oninput=()=>{clearTimeout(debounce);debounce=setTimeout(()=>load(true),200)};rating.onchange=()=>load(true);more.onclick=()=>load();load(true);
 }
-function canTrackOrder(o){return ['confirmed','shipped','delivered'].includes(o.status)||(o.status==='cancelled'&&o.hasTracking)}
+const orderStatusNames={pending:'New enquiry',confirmed:'Confirmed',packed:'Packed',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',returned:'Returned'};
+const orderActionNames={confirmed:'Confirm order',packed:'Mark packed',shipped:'Mark shipped',delivered:'Mark delivered',cancelled:'Cancel order',returned:'Mark returned'};
+function canTrackOrder(o){return o.canTrack===true}
+function askRestock(o,next){
+ return new Promise(resolve=>{
+  const returned=next==='returned',dialog=document.createElement('dialog');
+  dialog.className='admin-link-dialog return-dialog';
+  dialog.setAttribute('aria-label',returned?'Mark order returned':'Cancel shipped order');
+  dialog.innerHTML='<form method="dialog"><h2>'+(returned?'Mark order returned':'Cancel shipped order')+'</h2><p><strong>'+esc(o.reference)+'</strong></p><p>'+(returned?'This records a completed return. Any delivered sales from this order will be removed from analytics. No payment refund is processed automatically.':'This cancels the shipment in GPSTORE. Contact the courier separately if needed.')+'</p><label class="check return-check"><input type="checkbox" name="restock"> Restore stock only if the items have physically returned in saleable condition.</label><div class="button-row"><button type="submit" value="cancel">Go back</button><button type="submit" value="apply" class="danger">'+(returned?'Mark returned':'Cancel order')+'</button></div></form>';
+  document.body.append(dialog);
+  dialog.addEventListener('close',()=>{const choice=dialog.returnValue==='apply'?{restock:dialog.querySelector('[name=restock]').checked}:null;dialog.remove();resolve(choice)},{once:true});
+  dialog.showModal();
+ });
+}
+async function updateOrderStatus(o,next){
+ if(orderMutationBusy)return;
+ orderMutationBusy=true;
+ try{
+  let payload={status:next};
+  if(next==='returned'||(next==='cancelled'&&o.status==='shipped')){
+   const choice=await askRestock(o,next);if(!choice)return;payload={...payload,...choice};
+  }else{
+   const message=next==='confirmed'?'Confirm this enquiry and move it to Orders?':next==='cancelled'?'Cancel this '+(o.status==='pending'?'enquiry?':'order and release its reserved stock?'):'Mark this order as '+orderStatusNames[next].toLowerCase()+'?';
+   if(!confirm(message))return;
+  }
+  await api('/api/admin/orders/'+encodeURIComponent(o.id),'PATCH',payload);
+  await refresh();
+  // A confirmed enquiry leaves Enquiries immediately and opens its own
+  // detail card under Orders, with the next action and tracking link.
+  if(next==='confirmed'){orderFilter='';orderSearch='';orderFrom='';orderTo='';focusOrder(o.id);status('Order confirmed and moved to Orders.')}
+  else{render();status(next==='returned'?'Order returned. Sales analytics updated.':next==='cancelled'?'Order cancelled. Sales analytics updated.':'Order marked '+orderStatusNames[next].toLowerCase()+'.')}
+ }finally{orderMutationBusy=false}
+}
+async function deleteOrder(o){
+ if(orderMutationBusy)return;
+ if(!confirm('Permanently delete this '+(o.orderSection==='enquiries'?'enquiry':'order')+'? Its record, tracking access and any sales or return totals will be removed. This cannot be undone.'))return;
+ orderMutationBusy=true;
+ try{await api('/api/admin/orders/'+encodeURIComponent(o.id),'DELETE');await refresh();render();status('Deleted. Sales analytics updated.')}
+ finally{orderMutationBusy=false}
+}
 async function showTrackingLink(o){
  const issued=await api('/api/admin/orders/'+encodeURIComponent(o.id)+'/tracking-link','POST',{});
  const link=new URL('/tracking.html#'+new URLSearchParams({id:issued.id,token:issued.token}),location.origin).href;
@@ -135,13 +175,13 @@ async function showTrackingLink(o){
  dialog.showModal();
 }
 function orderCard(o,detail=false){
- const c=GPLabels.recipient(o),original=o.customer,statusText=o.status==='pending'?'New enquiry':o.status;
+ const c=GPLabels.recipient(o),original=o.customer,statusText=orderStatusNames[o.status]||o.status;
  const reference=detail?'<strong>'+esc(o.reference)+'</strong>':button(o.reference,'open-order:'+o.id,'order-reference');
  const phone=c.phone.startsWith('+')?c.phone.slice(1):'91'+c.phone;const final=GPLabels.slipAmount(o);
- return '<article class="order-card"><div class="headrow">'+reference+'<span class="status-tag">'+esc(statusText)+'</span></div><p>'+esc(new Date(o.createdAt).toLocaleString())+' · Order amount '+slipRateMarkup(o.total,final)+'</p><div class="enquiry-address"><strong>'+esc(c.name)+'</strong><br>'+esc(c.phone)+'<br>'+esc(shippingAddress(c))+(original.note?'<p>Note: '+esc(original.note)+'</p>':'')+(o.shipping?'<p class="mini">Shipping details edited · '+esc(new Date(o.shippingUpdatedAt).toLocaleString())+'</p>':'')+'</div>'+(detail&&o.shipping?'<details class="original-enquiry"><summary>Original customer details</summary><p>'+esc(original.name)+' · '+esc(original.phone)+'<br>'+esc(shippingAddress(original))+'</p></details>':'')+o.lines.map(l=>row({name:l.name,detail:[l.option,'Qty '+l.qty,'Unit '+money(l.price),'Subtotal '+money(l.subtotal)].filter(Boolean).join(' · ')},'')).join('')+'<div class="button-row slip-actions">'+button('Download slip','download-slip:'+o.id,'primary')+button('Edit slip','edit-slip:'+o.id)+(canTrackOrder(o)?button('Tracking link','tracking-link:'+o.id,'tracking-link-btn'):'')+'</div><div class="button-row order-status-actions"><a class="contact-whatsapp" target="_blank" rel="noopener noreferrer" href="https://wa.me/'+esc(phone)+'">Message customer</a>'+({pending:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['delivered','cancelled'],delivered:[],cancelled:[]}[o.status]||[]).map(v=>button(v==='confirmed'?'Confirm order':v[0].toUpperCase()+v.slice(1),'order-status:'+o.id+':'+v,v==='cancelled'?'danger':'primary')).join('')+(['cancelled','delivered'].includes(o.status)?button('Delete enquiry','delete-enquiry:'+o.id,'danger'):'')+'</div></article>';
+ return '<article class="order-card"><div class="headrow">'+reference+'<span class="status-tag order-status-'+esc(o.status)+'">'+esc(statusText)+'</span></div><p>'+esc(new Date(o.createdAt).toLocaleString())+' · Order amount '+slipRateMarkup(o.total,final)+'</p><div class="enquiry-address"><strong>'+esc(c.name)+'</strong><br>'+esc(c.phone)+'<br>'+esc(shippingAddress(c))+(original.note?'<p>Note: '+esc(original.note)+'</p>':'')+(o.shipping?'<p class="mini">Shipping details edited · '+esc(new Date(o.shippingUpdatedAt).toLocaleString())+'</p>':'')+'</div>'+(detail&&o.shipping?'<details class="original-enquiry"><summary>Original customer details</summary><p>'+esc(original.name)+' · '+esc(original.phone)+'<br>'+esc(shippingAddress(original))+'</p></details>':'')+o.lines.map(l=>row({name:l.name,detail:[l.option,'Qty '+l.qty,'Unit '+money(l.price),'Subtotal '+money(l.subtotal)].filter(Boolean).join(' · ')},'')).join('')+'<div class="button-row slip-actions">'+button('Download slip','download-slip:'+o.id,'primary')+button('Edit slip','edit-slip:'+o.id)+(canTrackOrder(o)?button('Tracking link','tracking-link:'+o.id,'tracking-link-btn'):'')+'</div><div class="button-row order-status-actions"><a class="contact-whatsapp" target="_blank" rel="noopener noreferrer" href="https://wa.me/'+esc(phone)+'">Message customer</a>'+(o.nextStatuses||[]).map(v=>button(v==='cancelled'&&o.orderSection==='enquiries'?'Cancel enquiry':orderActionNames[v],'order-status:'+o.id+':'+v,['cancelled','returned'].includes(v)?'danger':'primary')).join('')+(o.canDelete?button(o.orderSection==='enquiries'?'Delete enquiry':'Delete order','delete-order:'+o.id,'danger'):'')+'</div></article>';
 }
 function orderDetails(o){
- $('view').innerHTML=head('Order details',button('Back to enquiries','back-enquiries'))+orderCard(o,true)+(slipEditing?'<form id="slipForm" class="section"><h2>Edit shipping slip</h2><p class="mini">Edit the recipient and final amount printed on the label. The original item prices, enquiry total and tracking reference stay unchanged.</p><div class="grid">'+field('Recipient name','name',GPLabels.recipient(o).name,'text','required maxlength="120"')+field('Phone','phone',GPLabels.recipient(o).phone,'tel','required maxlength="20"')+'<label class="full">Delivery address<textarea name="address" required maxlength="500" rows="3">'+esc(GPLabels.recipient(o).address)+'</textarea></label>'+field('Town / city','city',GPLabels.recipient(o).city,'text','required maxlength="100"')+field('State','state',GPLabels.recipient(o).state,'text','required maxlength="100"')+field('PIN code','pin',GPLabels.recipient(o).pin,'text','required inputmode="numeric" pattern="[0-9]{6}" maxlength="6"')+field('Final slip amount (₹)','slipAmount',GPLabels.slipAmount(o),'number','required min="0" max="100000000" step="0.01"')+'<div class="slip-rate-preview" aria-live="polite" id="slipRatePreview">'+slipRateMarkup(o.total,GPLabels.slipAmount(o))+'</div></div><div class="actions"><button class="primary" type="submit" value="save">Save changes</button><button type="submit" value="download">Save &amp; Download</button>'+button('Cancel','cancel-slip')+'</div></form>':'');
+ $('view').innerHTML=head(o.orderSection==='enquiries'?'Enquiry details':'Order details',button(o.orderSection==='enquiries'?'Back to enquiries':'Back to orders','back-order-list'))+orderCard(o,true)+(slipEditing?'<form id="slipForm" class="section"><h2>Edit shipping slip</h2><p class="mini">Edit the recipient and final amount printed on the label. The original item prices, enquiry total and tracking reference stay unchanged.</p><div class="grid">'+field('Recipient name','name',GPLabels.recipient(o).name,'text','required maxlength="120"')+field('Phone','phone',GPLabels.recipient(o).phone,'tel','required maxlength="20"')+'<label class="full">Delivery address<textarea name="address" required maxlength="500" rows="3">'+esc(GPLabels.recipient(o).address)+'</textarea></label>'+field('Town / city','city',GPLabels.recipient(o).city,'text','required maxlength="100"')+field('State','state',GPLabels.recipient(o).state,'text','required maxlength="100"')+field('PIN code','pin',GPLabels.recipient(o).pin,'text','required inputmode="numeric" pattern="[0-9]{6}" maxlength="6"')+field('Final slip amount (₹)','slipAmount',GPLabels.slipAmount(o),'number','required min="0" max="100000000" step="0.01"')+'<div class="slip-rate-preview" aria-live="polite" id="slipRatePreview">'+slipRateMarkup(o.total,GPLabels.slipAmount(o))+'</div></div><div class="actions"><button class="primary" type="submit" value="save">Save changes</button><button type="submit" value="download">Save &amp; Download</button>'+button('Cancel','cancel-slip')+'</div></form>':'');
  if(!slipEditing)return;
  const f=$('slipForm');f.elements.slipAmount.oninput=()=>{if(f.elements.slipAmount.value!==''&&f.elements.slipAmount.validity.valid)$('slipRatePreview').innerHTML=slipRateMarkup(o.total,Number(f.elements.slipAmount.value));else $('slipRatePreview').textContent='Enter a valid amount';};f.onsubmit=async e=>{e.preventDefault();const download=e.submitter?.value==='download',buttons=[...f.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);let saved=false;
  try{await api('/api/admin/orders/'+encodeURIComponent(o.id)+'/slip','PATCH',formData(f));saved=true;await refresh();slipEditing=false;render();if(download){await GPLabels.downloadSlip(entity('orders',o.id));status('Shipping slip saved and downloaded')}else status('Shipping slip updated')}
@@ -149,15 +189,25 @@ function orderDetails(o){
 }
 function orders(){
  if(orderFocus){const o=entity('orders',orderFocus);if(o){orderDetails(o);return}orderFocus='';slipEditing=false;clearOrderLocation()}
- const sorted=[...data.orders].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
- $('view').innerHTML=head('Enquiries',button('Refresh','refresh'))+'<form id="scanOrderForm" class="scan-order"><label for="scanOrderInput">Scan barcode or enter order reference</label><div><input id="scanOrderInput" type="search" autocomplete="off" placeholder="GP-XXXXXXXXXXXX" required><button class="primary" type="submit">Find order</button></div></form><div class="stat-grid">'+[['New enquiries',sorted.filter(o=>o.status==='pending').length],['Confirmed',sorted.filter(o=>o.status==='confirmed').length],['Total enquiries',sorted.length]].map(([k,v])=>'<div class="stat"><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div><div class="controls"><input id="orderSearch" type="search" placeholder="Search name, phone, reference, item or address"><select id="orderFilter"><option value="">All statuses</option>'+['pending','confirmed','shipped','delivered','cancelled'].map(v=>'<option value="'+v+'">'+(v==='pending'?'New enquiry':v[0].toUpperCase()+v.slice(1))+'</option>').join('')+'</select><label>From<input type="date" id="orderFrom"></label><label>To<input type="date" id="orderTo"></label></div><div id="orderRows"></div>';
+ const enquiries=view==='enquiries',title=enquiries?'Enquiries':'Orders';
+ const statuses=enquiries?['pending','cancelled']:['confirmed','packed','shipped','delivered','returned','cancelled'];
+ const sorted=data.orders.filter(o=>o.orderSection===view).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+ if(!statuses.includes(orderFilter))orderFilter='';
+ const stats=statuses.map(key=>[orderStatusNames[key],sorted.filter(o=>o.status===key).length,key]);
+ $('view').innerHTML=head(title,button('Refresh','refresh'))+
+  '<form id="scanOrderForm" class="scan-order"><label for="scanOrderInput">Scan barcode or enter order reference</label><div><input id="scanOrderInput" type="search" autocomplete="off" placeholder="GP-XXXXXXXXXXXX" required><button class="primary" type="submit">Find order</button></div></form>'+
+  '<div class="stat-grid order-stat-grid">'+stats.map(([k,v,key])=>'<button type="button" class="stat order-filter-stat" data-act="filter-order:'+key+'" aria-pressed="'+(orderFilter===key)+'"><small>'+esc(k)+'</small><strong>'+v+'</strong></button>').join('')+'</div>'+
+  '<div class="controls"><input id="orderSearch" type="search" placeholder="Search name, phone, reference, item or address"><select id="orderFilter" aria-label="Filter by order status"><option value="">All statuses</option>'+statuses.map(v=>'<option value="'+v+'">'+orderStatusNames[v]+'</option>').join('')+'</select><label>From<input type="date" id="orderFrom"></label><label>To<input type="date" id="orderTo"></label></div><div id="orderRows"></div>';
  $('scanOrderForm').onsubmit=async e=>{e.preventDefault();const ref=$('scanOrderInput').value;try{await refresh();focusOrder(ref)}catch(err){status(err.message);$('scanOrderInput')?.focus()}};
  $('orderFrom').value=orderFrom;$('orderTo').value=orderTo;$('orderFilter').value=orderFilter;$('orderSearch').value=orderSearch;
- const draw=()=>{$('orderRows').innerHTML=sorted.filter(o=>{const c=GPLabels.recipient(o),original=o.customer;return(!orderFilter||o.status===orderFilter)&&(!orderFrom||o.createdAt.slice(0,10)>=orderFrom)&&(!orderTo||o.createdAt.slice(0,10)<=orderTo)&&[o.reference,c.name,c.phone,shippingAddress(c),original.name,original.phone,shippingAddress(original),...o.lines.map(l=>l.name)].join(' ').toLowerCase().includes(orderSearch.trim().toLowerCase())}).map(o=>orderCard(o)).join('')||'<p>No matching enquiries.</p>'};
+ const draw=()=>{
+  document.querySelectorAll('.order-filter-stat').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.act==='filter-order:'+orderFilter)));
+  $('orderRows').innerHTML=sorted.filter(o=>{const c=GPLabels.recipient(o),original=o.customer;return(!orderFilter||o.status===orderFilter)&&(!orderFrom||o.createdAt.slice(0,10)>=orderFrom)&&(!orderTo||o.createdAt.slice(0,10)<=orderTo)&&[o.reference,c.name,c.phone,shippingAddress(c),original.name,original.phone,shippingAddress(original),...o.lines.map(l=>l.name)].join(' ').toLowerCase().includes(orderSearch.trim().toLowerCase())}).map(o=>orderCard(o)).join('')||'<p>No matching '+(enquiries?'enquiries':'orders')+'.</p>';
+ };
  $('orderFilter').onchange=e=>{orderFilter=e.target.value;draw()};$('orderFrom').onchange=e=>{orderFrom=e.target.value;draw()};$('orderTo').onchange=e=>{orderTo=e.target.value;draw()};$('orderSearch').oninput=e=>{orderSearch=e.target.value;draw()};draw();
 }
-function render(){if(view==='analytics')salesAnalytics();else if(view==='products')productList();else if(view==='add')productForm();else if(view==='trending')trendingList();else if(['categories','policies','offers','banners','reels'].includes(view))collectionForm(view);else if(view==='orders')orders();else if(view==='reviews')customerMessages()}
-$('view').onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const [act,a,c]=b.dataset.act.split(':');try{
+function render(){if(view==='analytics')salesAnalytics();else if(view==='products')productList();else if(view==='add')productForm();else if(view==='trending')trendingList();else if(['categories','policies','offers','banners','reels'].includes(view))collectionForm(view);else if(['enquiries','orders'].includes(view))orders();else if(view==='reviews')customerMessages()}
+$('view').onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const [act,a,c]=b.dataset.act.split(':');if(orderMutationBusy){status('Wait for the order update to finish');return}try{
 if(act==='refresh'){await refresh();render()}
 if(act==='refresh-analytics')salesAnalytics();
 if(act==='new-product')switchView('add')
@@ -165,7 +215,8 @@ if(act==='edit-product')switchView('add',a)
 if(act==='back-products')switchView('products')
 if(act==='open-order')focusOrder(a)
 if(act==='tracking-link'){const o=entity('orders',a);if(!o)throw Error('Enquiry not found');b.disabled=true;try{await showTrackingLink(o)}finally{b.disabled=false}}
-if(act==='back-enquiries')switchView('orders')
+if(act==='back-order-list')switchView(view)
+if(act==='filter-order'){orderFilter=orderFilter===a?'':a;render()}
 if(act==='copy-product-review'){const p=entity('products',a);if(!p)throw Error('Product not found');await copyProductReviewLink(p)}
 if(act==='moderate-review'){await api('/api/admin/product-reviews/'+encodeURIComponent(a),'PATCH',{hidden:c==='hide'});render();status(c==='hide'?'Review hidden':'Review restored')}
 if(act==='delete-message'&&confirm('Permanently delete this entry?')){await api('/api/admin/'+a+'/'+encodeURIComponent(c),'DELETE');render();status('Deleted')}
@@ -184,7 +235,6 @@ if(act==='edit-collection'){edit=a;render()}
 if(act==='category-photo'){edit=a;render();const file=$('collectionForm')?.querySelector('[data-upload="image"]');if(file){file.scrollIntoView({block:'center'});file.focus()}}
 if(act==='reset-collection'){edit=null;render()}
 if(act==='delete'&&confirm(a==='categories'?'Delete this category? Products must be moved first.':'Delete this item?')){await api('/api/admin/'+a+'/'+c,'DELETE');await refresh();edit=null;render();status('Deleted from server')}
-if(act==='delete-enquiry'&&confirm('Permanently delete this resolved enquiry? Delivered sales totals will be retained without customer details.')){await api('/api/admin/orders/'+a,'DELETE');await refresh();render();status('Enquiry deleted')}
-if(act==='order-status'&&confirm('Change order status to '+c+'?')){await api('/api/admin/orders/'+a,'PATCH',{status:c});await refresh();render();status('Order updated')}
+if(act==='delete-order'||act==='order-status'){const o=entity('orders',a);if(!o)throw Error('Order not found');if(orderMutationBusy)return;b.disabled=true;try{if(act==='delete-order')await deleteOrder(o);else await updateOrderStatus(o,c)}finally{b.disabled=false}}
 }catch(e){status(e.message)}};
 api('/api/me').then(open).catch(()=>{});

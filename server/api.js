@@ -1,4 +1,4 @@
-import {archiveDeliveredOrder,makeAnalytics} from './analytics.js';
+import {makeAnalytics} from './analytics.js';
 import {isProductImage,isReviewImage} from './product-images.js';
 import {safeUser,newId,needed,textValue,amount,find,publicStore,validate,stockSale,demoAssets,demoNames,isDemoProduct} from './logic.js';
 
@@ -13,11 +13,27 @@ const sql=(db,q,...args)=>db.prepare(q).bind(...args);
 const cookie=(token,age)=>'gp_admin='+token+'; Max-Age='+age+'; Path=/api; Secure; HttpOnly; SameSite=Strict';
 const owner=env=>({id:'owner',name:'Store administrator',username:env.ADMIN_USERNAME||'admin',role:'admin',active:true});
 const tokenFrom=req=>req.headers.get('Cookie')?.match(/(?:^|;\s*)gp_admin=([a-f0-9]{64})(?:;|$)/)?.[1]||'';
-const statusTransitions={pending:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['delivered','cancelled'],delivered:[],cancelled:[]};
+const statusTransitions={pending:['confirmed','cancelled'],confirmed:['packed','cancelled'],packed:['shipped','cancelled'],shipped:['delivered','returned','cancelled'],delivered:['returned'],returned:[],cancelled:[]};
+const openStatuses=['pending','confirmed','packed','shipped'];
+const deletableStatuses=['pending','cancelled','delivered','returned'];
 const whatsapp='919400649499';
 const trackingToken=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
 const validTrackingToken=t=>typeof t==='string'&&/^[a-f0-9]{64}$/.test(t);
-const trackable=o=>['confirmed','shipped','delivered'].includes(o.status)||(o.status==='cancelled'&&validTrackingToken(o.trackingToken));
+const trackable=o=>['confirmed','packed','shipped','delivered','returned'].includes(o.status)||(o.status==='cancelled'&&(validTrackingToken(o.trackingToken)||!!o.confirmedAt));
+const orderSection=o=>o.status==='pending'||(o.status==='cancelled'&&!trackable(o))?'enquiries':'orders';
+function restoreOrderStock(state,o){
+ // Validate every originally tracked item before changing stock. Returned
+ // items may have been removed from the catalogue after delivery.
+ const items=[];
+ for(const l of o.lines){
+  if(!l.tracked)continue;
+  const p=find(state,'products',l.productId),v=l.variantId?p?.variants.find(v=>v.id===l.variantId):p;
+  if(!v||(!l.variantId&&p.type!=='simple')||!Number.isSafeInteger(v.stock)||!Number.isSafeInteger(l.qty)||l.qty<1)fail('Cannot restock a removed or changed product/variant. Restore it first or record the return without restocking.',409);
+  if(!Number.isSafeInteger(v.stock+l.qty))fail('Invalid stock quantity',409);
+  items.push([v,l.qty]);
+ }
+ for(const [v,qty] of items)v.stock+=qty;
+}
 function publicTracking(o){
  return {reference:o.reference,status:o.status,createdAt:o.createdAt,updatedAt:o.updatedAt||o.deliveredAt||o.createdAt,
   lines:o.lines.map(({name,option,qty,price,subtotal})=>({name,option:option||'',qty,price,subtotal})),
@@ -45,7 +61,7 @@ async function ensureEquipment(db){
 async function removeOriginalDemoProducts(db){
  const marker='demo-cleanup-v2',assets=JSON.stringify(demoAssets),names=JSON.stringify(demoNames);
  const absent="NOT EXISTS (SELECT 1 FROM records WHERE section='_setup' AND id=?)";
- const eligible="p.section='products' AND EXISTS (SELECT 1 FROM json_each(?) d WHERE d.key=p.id AND d.value=json_extract(p.data,'$.images[0]')) AND (EXISTS (SELECT 1 FROM json_each(p.data,'$.policyIds') WHERE value='demo-policy') OR EXISTS (SELECT 1 FROM json_each(?) n WHERE n.key=p.id AND n.value=lower(trim(json_extract(p.data,'$.name'))))) AND NOT EXISTS (SELECT 1 FROM records o,json_each(o.data,'$.lines') l WHERE o.section='orders' AND json_extract(o.data,'$.status') IN ('pending','confirmed','shipped') AND json_extract(l.value,'$.productId')=p.id)";
+ const eligible="p.section='products' AND EXISTS (SELECT 1 FROM json_each(?) d WHERE d.key=p.id AND d.value=json_extract(p.data,'$.images[0]')) AND (EXISTS (SELECT 1 FROM json_each(p.data,'$.policyIds') WHERE value='demo-policy') OR EXISTS (SELECT 1 FROM json_each(?) n WHERE n.key=p.id AND n.value=lower(trim(json_extract(p.data,'$.name'))))) AND NOT EXISTS (SELECT 1 FROM records o,json_each(o.data,'$.lines') l WHERE o.section='orders' AND json_extract(o.data,'$.status') IN ('pending','confirmed','packed','shipped') AND json_extract(l.value,'$.productId')=p.id)";
  await db.batch([
   sql(db,"DELETE FROM records WHERE section='offers' AND json_extract(data,'$.productId') IN (SELECT p.id FROM records p WHERE "+eligible+") AND "+absent,assets,names,marker),
   sql(db,"DELETE FROM records AS p WHERE "+eligible+" AND "+absent,assets,names,marker),
@@ -321,10 +337,10 @@ export async function handle(req,env){
    return json({url:'/api/media/'+id});
   }
   const {state,version}=await snapshot(db,true);
-  if(path==='/api/admin/analytics'&&method==='GET')return json(makeAnalytics(state.orders,state.sales_history));
+  if(path==='/api/admin/analytics'&&method==='GET')return json(makeAnalytics(state.orders));
   if(path==='/api/admin/data'&&method==='GET'){
    const products=state.products.filter(p=>!isDemoProduct(p)),ids=new Set(products.map(p=>p.id));
-   return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,reels:state.reels,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,reviewToken,reviews,trackingToken,...o})=>({...o,hasTracking:validTrackingToken(trackingToken)}))});
+   return json({user:safeUser(u),products,categories:state.categories,policies:state.policies.filter(p=>p.id!=='demo-policy'),banners:state.banners,reels:state.reels,offers:state.offers.filter(o=>ids.has(o.productId)),orders:state.orders.map(({fingerprint,reviewToken,reviews,trackingToken,...o})=>({...o,hasTracking:validTrackingToken(trackingToken),canTrack:trackable({...o,trackingToken}),orderSection:orderSection({...o,trackingToken}),nextStatuses:statusTransitions[o.status]||[],canDelete:deletableStatuses.includes(o.status)}))});
   }
   if(method==='GET')fail('Unknown action',404);
   const after=structuredClone(state),b=method==='DELETE'?{}:await readBody(req);
@@ -348,18 +364,45 @@ export async function handle(req,env){
     o.shippingUpdatedAt=new Date().toISOString();
     result={id:o.id,shipping:o.shipping,shippingUpdatedAt:o.shippingUpdatedAt,slipAmount:o.slipAmount??o.total};
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='DELETE'){
-    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);if(!['cancelled','delivered'].includes(o.status))fail('Resolve the enquiry before deletion');if(o.status==='delivered'){const archive=archiveDeliveredOrder(o);if(!after.sales_history.some(x=>x.id===archive.id))after.sales_history.push(archive)}after.orders=after.orders.filter(x=>x.id!==o.id);
+    const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
+    if(!deletableStatuses.includes(o.status))fail('Cancel this open order before deleting it, or complete delivery.',409);
+    // Deleted orders must never contribute to analytics, even if an older
+    // version left an anonymous sales-history record for the same reference.
+    after.sales_history=after.sales_history.filter(x=>x.id!==(o.reference||o.id)&&x.id!==o.id);
+    after.orders=after.orders.filter(x=>x.id!==o.id);
    }else if((m=path.match(/^\/api\/admin\/orders\/([\w-]+)$/))&&method==='PATCH'){
     const o=find(after,'orders',m[1]);if(!o)fail('Enquiry not found',404);
-    if(!statusTransitions[o.status]?.includes(b.status))fail('Invalid status change');
-    if(b.status==='confirmed'){const sale=stockSale(after,o.lines,true);o.lines.forEach((l,i)=>l.tracked=sale.lines[i].tracked);if(!validTrackingToken(o.trackingToken))o.trackingToken=trackingToken()}
-    if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status))for(const l of o.lines){if(!l.tracked)continue;const p=find(after,'products',l.productId),v=l.variantId?p?.variants.find(v=>v.id===l.variantId):p;if(v)v.stock+=l.qty}
-    if(b.status==='cancelled'&&['confirmed','shipped'].includes(o.status)&&!validTrackingToken(o.trackingToken))o.trackingToken=trackingToken();
-    o.status=b.status;o.updatedAt=new Date().toISOString();
-    if(o.status==='delivered')o.deliveredAt=o.updatedAt;
+    if(!statusTransitions[o.status]?.includes(b.status))fail('Invalid status change',409);
+    const previous=o.status,now=new Date().toISOString();
+    if(b.restock!==undefined&&typeof b.restock!=='boolean')fail('Invalid restock selection');
+    if(b.status==='confirmed'){
+     const sale=stockSale(after,o.lines,true);
+     // Match by product and exact option, not by position, in case legacy
+     // order lines use a different ordering.
+     for(const l of o.lines){const sold=sale.lines.find(x=>x.productId===l.productId&&(x.variantId||'')===(l.variantId||''));l.tracked=!!sold?.tracked}
+     o.confirmedAt=now;
+     if(!validTrackingToken(o.trackingToken))o.trackingToken=trackingToken();
+    }
+    // Packed/confirmed cancellations release reserved stock automatically.
+    // A shipped cancellation or an actual return only restocks on explicit
+    // admin confirmation that the items have physically come back saleable.
+    const automaticallyRestock=b.status==='cancelled'&&['confirmed','packed'].includes(previous);
+    const optionallyRestock=b.status==='returned'||(b.status==='cancelled'&&previous==='shipped');
+    if((automaticallyRestock||(optionallyRestock&&b.restock===true))&&!o.inventoryRestoredAt){
+     restoreOrderStock(after,o);o.inventoryRestoredAt=now;
+    }
+    if(['cancelled','returned'].includes(b.status)&&previous!=='pending'&&!validTrackingToken(o.trackingToken))o.trackingToken=trackingToken();
+    if(b.status==='returned'&&previous==='delivered'&&!Number.isFinite(Date.parse(o.deliveredAt||'')))o.deliveredAt=[o.updatedAt,o.createdAt].find(v=>Number.isFinite(Date.parse(v||'')))||null;
+    o.status=b.status;o.updatedAt=now;
+    if(o.status==='packed')o.packedAt=now;
+    if(o.status==='shipped')o.shippedAt=now;
+    if(o.status==='delivered')o.deliveredAt=now;
+    if(o.status==='cancelled')o.cancelledAt=now;
+    if(o.status==='returned'){o.returnedAt=now;o.returnRestocked=!!o.inventoryRestoredAt}
+    result={id:o.id,status:o.status,orderSection:orderSection(o),inventoryRestored:!!o.inventoryRestoredAt};
     // Once the last open enquiry is resolved, remove archived demo product rows and offers.
-    if(['cancelled','delivered'].includes(o.status)){
-     const openIds=new Set(after.orders.filter(x=>['pending','confirmed','shipped'].includes(x.status)).flatMap(x=>x.lines.map(l=>l.productId)));
+    if(['cancelled','delivered','returned'].includes(o.status)){
+     const openIds=new Set(after.orders.filter(x=>openStatuses.includes(x.status)).flatMap(x=>x.lines.map(l=>l.productId)));
      const retired=new Set(after.products.filter(p=>isDemoProduct(p)&&!openIds.has(p.id)).map(p=>p.id));
      after.products=after.products.filter(p=>!retired.has(p.id));after.offers=after.offers.filter(o=>!retired.has(o.productId));
     }
@@ -373,14 +416,14 @@ export async function handle(req,env){
      if(c==='products')validateProductImages(b);
      const item=validate(after,c,b,id);
      if(c==='products')await validateNewProductPhotos(db,item,current);
-     if(c==='products'&&current){const open=after.orders.filter(o=>['pending','confirmed','shipped'].includes(o.status)).flatMap(o=>o.lines).filter(l=>l.productId===id);if(open.some(l=>l.variantId?!item.variants.some(v=>v.id===l.variantId):item.type!=='simple'))fail('Resolve open enquiries before removing their product options');}
+     if(c==='products'&&current){const open=after.orders.filter(o=>openStatuses.includes(o.status)).flatMap(o=>o.lines).filter(l=>l.productId===id);if(open.some(l=>l.variantId?!item.variants.some(v=>v.id===l.variantId):item.type!=='simple'))fail('Resolve open enquiries before removing their product options');}
      if(id)after[c][after[c].findIndex(x=>x.id===id)]=item;else after[c].push(item);
      if(c==='products')after.offers=after.offers.filter(o=>o.productId!==item.id||!o.variantId||item.variants.some(v=>v.id===o.variantId));
      result=item;
     }else if(method==='DELETE'&&id){
      if(c==='categories'&&id==='trending')fail('Trending Products is a fixed collection; you can hide it instead');
      if(c==='categories'&&after.products.some(p=>p.category===id))fail('Move products before deleting category');
-     if(c==='products'&&after.orders.some(o=>['pending','confirmed','shipped'].includes(o.status)&&o.lines.some(l=>l.productId===id)))fail('Resolve open enquiries first or hide product');
+     if(c==='products'&&after.orders.some(o=>openStatuses.includes(o.status)&&o.lines.some(l=>l.productId===id)))fail('Resolve open enquiries first or hide product');
      after[c]=after[c].filter(x=>x.id!==id);
      if(c==='products')after.offers=after.offers.filter(o=>o.productId!==id);
      if(c==='policies')for(const p of after.products)p.policyIds=p.policyIds.filter(v=>v!==id);
