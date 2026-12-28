@@ -533,3 +533,31 @@ body[data-page="product"] .inner-page{max-width:none;width:100%;padding-inline:c
 @keyframes orderRing{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
 @keyframes orderDot{from{opacity:0;transform:scale(0) translateY(12px)}to{opacity:1;transform:scale(1) translateY(0)}}
 @media(prefers-reduced-motion:reduce){.order-success,.success-check,.success-ring,.success-dot,.order-spinner{animation:none}.success-check path{animation:none;stroke-dashoffset:0}}
+
+/* Native product image gallery: preserve the full uncropped 3:4 image. */
+.detail-gallery{min-width:0;position:relative}
+.detail-photo.gallery-viewport{display:block;position:relative;isolation:isolate}
+.gallery-track{display:flex;width:100%;height:100%;aspect-ratio:var(--gp-product-ratio,3/4);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:auto;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:auto;direction:ltr}
+.gallery-track::-webkit-scrollbar{display:none}
+.gallery-track:focus-visible{outline:2px solid #f10306;outline-offset:-3px}
+.gallery-slide{height:100%;width:100%;flex:0 0 100%;min-width:0;aspect-ratio:var(--gp-product-ratio,3/4);scroll-snap-align:start;scroll-snap-stop:always;background:var(--gp-product-photo-bg,#fff);display:grid;place-items:center;overflow:hidden}
+.gallery-slide img{display:block;width:100%;height:100%;max-width:100%;max-height:none;object-fit:contain;object-position:center}
+.gallery-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.94);color:#171717;padding:9px;box-shadow:0 2px 12px #0002;cursor:pointer}
+.gallery-nav svg{display:block;width:21px;height:21px}
+.gallery-prev{left:12px}.gallery-next{right:12px}
+.gallery-nav:disabled{opacity:.28;cursor:default}
+.gallery-nav:focus-visible{outline:2px solid #f10306;outline-offset:2px}
+.gallery-count{position:absolute;right:12px;bottom:10px;z-index:2;padding:5px 10px;border-radius:20px;color:#fff;background:#181818a6;font-size:12px;font-weight:700;line-height:1.4;pointer-events:none}
+.gallery-track.gallery-dragging{scroll-snap-type:none;cursor:grabbing}
+.detail-gallery .thumbs{position:relative;margin-top:12px;margin-bottom:0;gap:10px;padding:3px}
+.detail-gallery .thumbs button{width:62px;height:calc(62px * 4 / 3);flex:none}
+.detail-gallery .thumbs button.active{outline:2px solid #f10306;outline-offset:0}
+.delivery-section{margin-top:24px}
+.delivery-section img{max-width:340px}
+@media(hover:hover) and (pointer:fine){.gallery-track{cursor:grab}}
+@media(max-width:800px){.gallery-nav{width:34px;height:34px;padding:7px}.gallery-nav svg{width:18px;height:18px}.gallery-prev{left:10px}.gallery-next{right:10px}.detail-gallery .thumbs{margin-top:10px}.detail-gallery .thumbs button{width:54px;height:72px}.delivery-section{margin-top:22px}}
+/* Disable ordinary image callouts, drag-and-drop and image selection without
+   interfering with native scroll gestures or buttons/text elsewhere. */
+body[data-page] img{user-select:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none;pointer-events:none}
+.detail-gallery,.delivery-section,.product-image,.category-media,.banner-slide,.reel-visual,.public-review-photo{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
+.gallery-prev svg{transform:rotate(180deg)}

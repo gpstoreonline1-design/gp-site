@@ -95,3 +95,10 @@ No new D1 migration or database reset is required. The tracking secret is stored
 - Cancelling a confirmed or packed order automatically releases its stock. For shipped cancellations and returns, explicitly choose whether saleable items have physically returned and should be restored to inventory. Without opting in, stock is not restored. An already cancelled or returned order cannot be processed twice. This records the status; it does not contact a delivery company or process a refund.
 - You can permanently delete pending enquiries and cancelled, returned, or delivered orders. Cancel active confirmed/packed/shipped orders before deletion. Deleting an actually delivered order removes its sales and tracking but does not put delivered stock back into inventory. Returned sales deductions also disappear if the returned order is deleted.
 - All changes use existing D1 records; no new migration is required. Back up the live database before deployment. Retain real orders needing tracking or sales history.
+
+
+## Gallery and image loading
+
+Product photos use a native horizontal swipe gallery, with previous/next arrows, thumbnails, keyboard navigation and mouse dragging. The image retains the original 750 × 1000 ratio and is contained without cropping. The first visible product photo is prioritized, nearby photos are loaded ahead, and other photos and thumbnails use asynchronous decoding and lazy/low-priority loading. Quantity changes do not reconstruct or reload the gallery. Public uploaded images may be reused in the browser cache for five minutes and revalidated using ETags; a deleted image returns 404 when revalidation occurs. This does not add a separate paid resizing service; uploaded photo size and network connection still affect load times.
+
+Normal image long-press callouts, context menus, drag and selection are suppressed on product images and the delivery graphic. This is a deterrent, not digital-rights protection: screenshots, developer tools and direct image URLs can still capture publicly displayed images. The surrounding storefront and order forms remain selectable and interactive.

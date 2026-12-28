@@ -163,3 +163,17 @@ test('fulfillment queues, packed protection, return deductions, deletion and exa
  await ok(remove(d));assert.deepEqual(await totals(),initial);assert.equal(stock(),26);
  db.close();
 });
+
+test('public image cache reuses immutable uploads and validates deletion with ETags',async()=>{
+ const {env,db}=fixture(),origin='https://gpstore.test',id='e'.repeat(64);
+ db.prepare("INSERT INTO media(id,type,bytes) VALUES(?,?,?)").run(id,'image/webp',new Uint8Array([5,6,7,8]));
+ const request=headers=>handle(new Request(origin+'/api/media/'+id,{headers}),env);
+ const response=await request({});assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'image/webp');
+ assert.equal(response.headers.get('cache-control'),'public, max-age=300, must-revalidate');
+ const etag=response.headers.get('etag');assert.equal(etag,'"'+id+'"');assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[5,6,7,8]);
+ const unchanged=await request({'If-None-Match':'W/'+etag});assert.equal(unchanged.status,304);assert.equal((await unchanged.arrayBuffer()).byteLength,0);
+ const changed=await request({'If-None-Match':'"other"'});assert.equal(changed.status,200);
+ db.prepare('DELETE FROM media WHERE id=?').run(id);
+ assert.equal((await request({'If-None-Match':etag})).status,404);
+ db.close();
+});

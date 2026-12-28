@@ -230,9 +230,18 @@ export async function handle(req,env){
   if(method!=='GET'&&(req.headers.get('Origin')!==url.origin||req.headers.get('Sec-Fetch-Site')==='cross-site'))fail('Cross-origin request rejected',403);
   const media=path.match(/^\/api\/media\/([a-f0-9]{64})$/);
   if(media&&method==='GET'){
-   const row=await sql(db,'SELECT type,bytes FROM media WHERE id=?',media[1]).first();
+   // Uploaded image IDs are immutable (uploads always receive a fresh ID).
+   // Reuse the browser's copy briefly, and verify existence before a 304 so
+   // deleted media cannot be incorrectly validated after the cache expires.
+   const id=media[1],etag='"'+id+'"',headers={'Cache-Control':'public, max-age=300, must-revalidate','ETag':etag,'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"};
+   const tags=(req.headers.get('If-None-Match')||'').split(',').map(t=>t.trim().replace(/^W\//,''));
+   if(tags.includes(etag)||tags.includes('*')){
+    const exists=await sql(db,'SELECT id FROM media WHERE id=?',id).first();if(!exists)fail('Image not found',404);
+    return new Response(null,{status:304,headers});
+   }
+   const row=await sql(db,'SELECT type,bytes FROM media WHERE id=?',id).first();
    if(!row)fail('Image not found',404);
-   return new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':row.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"}});
+   return new Response(new Uint8Array(row.bytes),{headers:{...headers,'Content-Type':row.type}});
   }
   if(path==='/api/store'&&method==='GET'){return json(publicStore((await snapshot(db,false)).state))}
   if(path==='/api/login'&&method==='POST'){
